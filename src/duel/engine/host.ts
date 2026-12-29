@@ -166,7 +166,7 @@ export class EngineHost {
       },
       scriptReader: (name: string) => {
         const content = this.readScript(name)
-        if (content == null && !isScriptOptional(name)) {
+        if (content == null && !this.isScriptOptional(name)) {
           pendingDiagnostics.push({ kind: 'missing-script', severity: 'warn', message: `引擎请求了不存在的效果脚本：${name}` })
         }
         return content

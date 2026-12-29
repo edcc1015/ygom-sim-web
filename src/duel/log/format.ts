@@ -68,7 +68,7 @@ export function formatEvent(ev: DuelEvent, db: CardDatabase, opts: FormatOptions
       const verb = to.location === 0x10 ? '送去墓地' : to.location === 0x20 ? '除外' : to.location === 0x02 ? '加入手牌' : to.location === 0x01 || to.location === 0x40 ? '返回卡组' : `移动到${locationText(to.location)}`
       const why = reasonText((d.reason as number) ?? 0)
       const hidden = to.location === 0x01 || (to.location === 0x40 && !(to.position && (to.position & 0x5))) || (from.location === 0x01)
-      const name = hidden ? '1 张卡' : cardName(db, d.code as number)
+      const name = hidden ? '1 张卡' : cardName(db, d.card as number)
       const fromText = from.location === 0x01 ? '卡组' : locationText(from.location)
       const extra = to.location === 0x08 || to.location === 0x04 ? '' : ''
       void extra

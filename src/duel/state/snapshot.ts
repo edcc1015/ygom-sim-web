@@ -140,7 +140,8 @@ export function buildSnapshot(session: EngineSession, meta: DuelMeta, typeOf?: (
     }
 
     players.push({
-      lp: fp.lp ?? 0,
+      // 引擎以 u32 返回 LP；转换为有符号整数（伤害溢出时可能为负值）
+      lp: (fp.lp ?? 0) | 0,
       hand,
       deck,
       deckCount: fp.deck_size,

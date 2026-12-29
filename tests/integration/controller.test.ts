@@ -154,10 +154,11 @@ describe('DuelController 集成（真实引擎 + 进程内客户端）', () => {
           await ctrl.submit(Response.idle(SelectIdleCMDAction.SELECT_ACTIVATE, potIdx))
           // 处理可能出现的连锁/效果处理窗口
           let g2 = 0
-          while (st().status === 'running' && st().prompt && st().prompt.kind !== 'idle' && g2++ < 10) {
-            const pr = st().prompt
-            if (pr && pr.kind === 'chain') await ctrl.submit(Response.chain(null))
+          let pr = st().prompt
+          while (st().status === 'running' && pr && pr.kind !== 'idle' && g2++ < 10) {
+            if (pr.kind === 'chain') await ctrl.submit(Response.chain(null))
             else break
+            pr = st().prompt
           }
         }
       }

@@ -207,7 +207,7 @@ export function decodeCardQueryFrom(c: Cursor): DecodedCardQuery | null {
           if (payload >= 4) {
             const n = c.u32()
             out.targetCards = []
-            for (let i = 0; i < n && c.avail - start >= (i + 1) * 10; i++) {
+            for (let i = 0; i < n && c.off - start + 10 <= payload; i++) {
               const lp = readLocPos(c)
               if (!isEmptyLocPos(lp)) out.targetCards.push(lp)
             }
@@ -218,7 +218,7 @@ export function decodeCardQueryFrom(c: Cursor): DecodedCardQuery | null {
           if (payload >= 4) {
             const n = c.u32()
             out.overlayCards = []
-            for (let i = 0; i < n && c.avail - start >= 4 + (i + 1) * 4; i++) out.overlayCards.push(c.u32())
+            for (let i = 0; i < n && c.off - start + 4 <= payload; i++) out.overlayCards.push(c.u32())
           }
           break
         }
@@ -226,7 +226,7 @@ export function decodeCardQueryFrom(c: Cursor): DecodedCardQuery | null {
           if (payload >= 4) {
             const n = c.u32()
             out.counters = {}
-            for (let i = 0; i < n && c.avail - start >= 4 + (i + 1) * 4; i++) {
+            for (let i = 0; i < n && c.off - start + 4 <= payload; i++) {
               // 引擎实际格式（实测）：u32 = kind(low16) | count(high16)
               const v = c.u32()
               const kind = v & 0xffff

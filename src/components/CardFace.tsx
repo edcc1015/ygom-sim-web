@@ -1,0 +1,123 @@
+// 通用占位卡面（无授权卡图时使用）：以卡牌类型/属性/名称生成便于辨识的卡面。
+import type { CardDatabase } from '../cards/card-db'
+import { ATTRIBUTE_LIST, CardType, cardTypeLabel, isMonster, isSpell, isTrap } from '../cards/constants'
+
+export interface CardFaceProps {
+  db: CardDatabase
+  code: number
+  /** 动态卡牌类型（优先于数据库类型） */
+  type?: number
+  faceDown?: boolean
+  /** 位置（用于守备表示标记） */
+  position?: number
+  selectable?: boolean
+  activatable?: boolean
+  selected?: boolean
+  dim?: boolean
+  targetable?: boolean
+  chain?: number
+  counters?: number
+  mats?: number
+  /** 控制者标记（例如控制权转移时显示「对」） */
+  ctrlMark?: string
+  infoMark?: string
+  /** 覆盖名称（衍生物等） */
+  nameOverride?: string
+  className?: string
+  /** 指针事件等（由父组件提供交互） */
+  handlers?: Record<string, unknown>
+  ariaLabel?: string
+}
+
+export function frameClassFor(type: number, faceDown: boolean): string {
+  if (faceDown) return 'f-facedown'
+  if (type & CardType.TOKEN) return 'f-token'
+  if (isSpell(type)) return 'f-spell'
+  if (isTrap(type)) return 'f-trap'
+  if (isMonster(type)) {
+    if (type & CardType.PENDULUM) return 'f-pendulum'
+    if (type & CardType.FUSION) return 'f-fusion'
+    if (type & CardType.SYNCHRO) return 'f-synchro'
+    if (type & CardType.XYZ) return 'f-xyz'
+    if (type & CardType.LINK) return 'f-link'
+    if (type & CardType.RITUAL) return 'f-ritual'
+    if (type & CardType.EFFECT) return 'f-effect'
+    return 'f-normal'
+  }
+  return 'f-normal'
+}
+
+function artGlyph(type: number, attribute: number, faceDown: boolean, name: string): string {
+  if (faceDown) return '?'
+  if (isSpell(type)) return '魔'
+  if (isTrap(type)) return '陷'
+  if (type & CardType.TOKEN) return '衍'
+  const attr = ATTRIBUTE_LIST.find((a) => attribute & a.bit)
+  if (attr) return attr.zh
+  return name ? name.slice(0, 1) : '卡'
+}
+
+export function CardFace(props: CardFaceProps) {
+  const { db, code, faceDown = false, selectable, activatable, selected, dim, targetable, className = '' } = props
+  const card = db.get(code)
+  const type = props.type ?? card?.type ?? 0
+  const name = props.nameOverride ?? (code ? db.name(code) : '未知卡牌')
+  const monster = isMonster(type)
+  const isLink = (type & CardType.LINK) !== 0
+  const isXyz = (type & CardType.XYZ) !== 0
+  const isPend = (type & CardType.PENDULUM) !== 0
+  const level = card?.level ?? 0
+
+  const cls = [
+    'gcard', frameClassFor(type, faceDown),
+    selectable ? 'selectable' : '', activatable ? 'activatable' : '', selected ? 'selected' : '',
+    dim ? 'dim' : '', targetable ? 'targetable' : '',
+    (props.position !== undefined && (props.position & 0x3) === 0 && !faceDown && monster) ? 'defense' : '',
+    className,
+  ].filter(Boolean).join(' ')
+
+  const statText = (() => {
+    if (faceDown) return ''
+    if (monster && card) {
+      if (isLink) return `ATK ${card.atk}`
+      return `ATK ${card.atk} / DEF ${card.def}`
+    }
+    return cardTypeLabel(type)
+  })()
+  const lvText = (() => {
+    if (faceDown || !monster || !card) return ''
+    if (isLink) return `连${level}`
+    if (isXyz) return `阶${level}`
+    return `★${level}`
+  })()
+
+  return (
+    <div
+      className={cls}
+      role="button"
+      aria-label={props.ariaLabel ?? `${name}${faceDown ? '（里侧）' : ''}`}
+      {...props.handlers}
+    >
+      <div className="gc-top">
+        {isPend && !faceDown && card ? <span className="gc-scale">{card.lscale}/{card.rscale}</span> : null}
+        <span className="gc-name">{faceDown ? '里侧表示' : name}</span>
+        {lvText && !isPend ? <span className="gc-lv">{lvText}</span> : null}
+        {lvText && isPend ? <span className="gc-lv">{lvText}</span> : null}
+      </div>
+      <div className="gc-art">{artGlyph(type, card?.attribute ?? 0, faceDown, name)}</div>
+      {statText ? <div className="gc-stat"><span className="ellipsis">{statText}</span></div> : null}
+      {props.chain ? <span className="gc-badge chain" title="连锁序号">C{props.chain}</span> : null}
+      {props.counters ? <span className="gc-badge counter">◆{props.counters}</span> : null}
+      {props.mats ? <span className="gc-badge mats">素{props.mats}</span> : null}
+      {props.ctrlMark ? <span className="gc-badge ctrl">{props.ctrlMark}</span> : null}
+      {props.infoMark ? <span className="gc-badge info">{props.infoMark}</span> : null}
+    </div>
+  )
+}
+
+/** 小尺寸纯色块（用于列表缩略图或系列标签） */
+export function TypeDot(props: { type: number }) {
+  const t = props.type
+  const color = (t & CardType.TOKEN) ? '#9ca3af' : isSpell(t) ? '#3fc48e' : isTrap(t) ? '#d66fb3' : (t & CardType.FUSION) ? '#b384e6' : (t & CardType.SYNCHRO) ? '#e6e9f0' : (t & CardType.XYZ) ? '#3b3b4a' : (t & CardType.LINK) ? '#2f6fd6' : (t & CardType.EFFECT) ? '#d98b3c' : '#c8b273'
+  return <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 2, background: color, flex: 'none' }} />
+}

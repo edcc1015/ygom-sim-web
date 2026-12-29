@@ -68,7 +68,7 @@ export function reduceMessages(
         push('draw', { player: m.player, cards: m.drawn.map((d) => ({ code: d.code, position: d.position })) })
         break
       case OcgMessageType.MOVE:
-        push('move', { code: m.card, from: loc(m.from), to: loc(m.to), reason: m.reason })
+        push('move', { card: m.card, from: loc(m.from), to: loc(m.to), reason: m.reason })
         break
       case OcgMessageType.POS_CHANGE:
         push('posChange', { code: m.code, controller: m.controller, location: m.location, sequence: m.sequence, prev: m.prev_position, position: m.position })

@@ -1,0 +1,1081 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { cardMatchesOpcode, OcgLocation } from 'ocgcore-wasm'
+import { useAppStore } from '../app/app-store'
+import { navigate } from '../app/router'
+import { CardDetailSheet } from '../components/CardDetailSheet'
+import { Sheet } from '../components/Sheet'
+import { toast } from '../components/Toast'
+import { CardPickerSheet } from '../components/CardPickerSheet'
+import { ATTRIBUTE_LIST, CardType, PHASE_NAMES, RACE_LIST, cardTypeLabel, positionLabel } from '../cards/constants'
+import { toOcgCardData } from '../cards/binary'
+import { useDuelStore, type LogEntry } from '../duel/state/store'
+import type { CardInstance, CardRef, DuelPrompt, Seat } from '../duel/state/types'
+import {
+  Response, SelectBattleCMDAction, SelectIdleCMDAction, isPlaceDisabled, type Place,
+} from '../duel/protocol/encoder'
+import { locationText } from '../duel/log/format'
+import { getDuelController } from '../duel/ui/duel-client'
+import { DuelCardTile, isFaceDownOnField } from '../duel/ui/DuelCardTile'
+import { ActionSheet, LogSheet, MaterialsSheet, ZoneViewerSheet, promptReferencesZone, type CardActionItem, type ZoneKind } from '../duel/ui/DuelSheets'
+import { recordRepo } from '../storage'
+import type { PracticeRecord } from '../storage'
+import { formatEvents } from '../duel/log/format'
+
+const ONFIELD = 0x04 | 0x08 | 0x100
+
+function refMatches(ref: CardRef, inst: CardInstance): boolean {
+  return ref.code === inst.code && ref.controller === inst.controller && ref.location === inst.location && ref.sequence === inst.sequence && (ref.overlaySequence ?? 0) === (inst.overlaySequence ?? 0)
+}
+
+function locShort(loc: number): string {
+  return locationText(loc).replace('区', '').replace('主', '')
+}
+
+interface DetailState {
+  code: number
+  instance?: CardInstance | null
+}
+
+export function DuelPage() {
+  const db = useAppStore((s) => s.db)!
+  const appSettings = useAppStore((s) => s.settings)
+  const status = useDuelStore((s) => s.status)
+  const config = useDuelStore((s) => s.config)
+  const snapshot = useDuelStore((s) => s.snapshot)
+  const prompt = useDuelStore((s) => s.prompt)
+  const promptHint = useDuelStore((s) => s.promptHint)
+  const log = useDuelStore((s) => s.log)
+  const busy = useDuelStore((s) => s.busy)
+  const winner = useDuelStore((s) => s.winner)
+  const step = useDuelStore((s) => s.step)
+  const history = useDuelStore((s) => s.history)
+  const currentIndex = useDuelStore((s) => s.currentIndex)
+  const autoFailed = useDuelStore((s) => s.opponentAutoFailed)
+  const error = useDuelStore((s) => s.error)
+
+  const [sel, setSel] = useState<number[]>([])
+  const [places, setPlaces] = useState<Place[]>([])
+  const [counterCounts, setCounterCounts] = useState<number[] | null>(null)
+  const [sortOrder, setSortOrder] = useState<number[] | null>(null)
+  const [announceSel, setAnnounceSel] = useState<number[]>([])
+  const [actionCard, setActionCard] = useState<CardInstance | null>(null)
+  const [detail, setDetail] = useState<DetailState | null>(null)
+  const [zoneView, setZoneView] = useState<{ seat: Seat; kind: ZoneKind } | null>(null)
+  const [matsView, setMatsView] = useState<{ title: string; codes: number[] } | null>(null)
+  const [logOpen, setLogOpen] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [announcePickerOpen, setAnnouncePickerOpen] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const autoSavedRef = useRef(false)
+
+  const mySeat: Seat = config?.seat ?? 0
+  const topSeat = (1 - mySeat) as Seat
+  const seatLabel = useCallback((p: number) => (p === mySeat ? '我方' : '对方'), [mySeat])
+  const revealOppHand = Boolean(config && (config.revealOpponentHand || config.opponentMode === 'manual'))
+
+  const promptKey = prompt ? `${step}:${prompt.messageType}:${prompt.player}:${prompt.kind}` : `none:${step}`
+  useEffect(() => {
+    setSel([])
+    setPlaces([])
+    setCounterCounts(null)
+    setSortOrder(null)
+    setAnnounceSel([])
+    setActionCard(null)
+    setAnnouncePickerOpen(false)
+  }, [promptKey])
+
+  // 切回页面或首次进入时加载卡组等
+  useEffect(() => { setActionCard(null) }, [busy])
+
+  const submit = useCallback(async (resp: import('ocgcore-wasm').OcgResponse) => {
+    try {
+      await getDuelController().submit(resp)
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e), true)
+    }
+  }, [])
+
+  const saveRecord = useCallback(async (silent = false) => {
+    const ctrl = getDuelController()
+    const replay = ctrl.buildReplayLog()
+    const st = useDuelStore.getState()
+    if (!replay || !st.config) { if (!silent) toast('没有可保存的记录', true); return }
+    setSaving(true)
+    try {
+      const w = st.snapshot?.winner ?? null
+      const result: PracticeRecord['summary']['result'] = !w ? 'aborted' : w.player === st.config.seat ? 'win' : w.player === -1 ? 'draw' : 'lose'
+      const now = Date.now()
+      const d = new Date(now)
+      const pad = (n: number) => String(n).padStart(2, '0')
+      const when = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+      const rec: PracticeRecord = {
+        id: `rec-${now}-${Math.random().toString(36).slice(2, 8)}`,
+        name: `${st.config.deckName0 ?? '己方'} vs ${st.config.deckName1 ?? '对方'} · ${when}`,
+        createdAt: now,
+        updatedAt: now,
+        replay: replay as unknown,
+        summary: {
+          result,
+          turns: st.snapshot?.turn ?? 0,
+          actions: replay.responses.length,
+          deckName0: st.config.deckName0,
+          deckName1: st.config.deckName1,
+          note: st.history.length > 1 ? `共 ${st.history.length} 个操作节点` : undefined,
+        },
+        log: st.log.map((l) => l.text),
+      }
+      await recordRepo.save(rec)
+      if (!silent) toast('练习记录已保存')
+    } catch (e) {
+      toast(`保存失败：${e instanceof Error ? e.message : String(e)}`, true)
+    } finally {
+      setSaving(false)
+    }
+  }, [])
+
+  // 决斗结束自动保存记录
+  useEffect(() => {
+    if (status === 'ended' && winner && !autoSavedRef.current && appSettings.autoSaveRecord) {
+      autoSavedRef.current = true
+      void saveRecord(true)
+    }
+    if (status === 'running' && !winner) autoSavedRef.current = false
+  }, [status, winner, appSettings.autoSaveRecord, saveRecord])
+
+  // ---------------- 高亮与选择状态计算 ----------------
+  const chainMap = useMemo(() => {
+    const m = new Map<string, number>()
+    for (const c of snapshot?.chain ?? []) {
+      m.set(`${c.controller}:${c.location}:${c.sequence}`, c.chainLink)
+    }
+    return m
+  }, [snapshot?.chain])
+
+  const chainOf = (inst: CardInstance): number | undefined => chainMap.get(`${inst.controller}:${inst.location}:${inst.sequence}`)
+
+  const selSet = useMemo(() => new Set(sel), [sel])
+  const placeKeySet = useMemo(() => new Set(places.map((pl) => `${pl.player}:${pl.location}:${pl.sequence}`)), [places])
+
+  type CardMark = { selectable: boolean; activatable: boolean; selected: boolean }
+
+  const markFor = useCallback((inst: CardInstance): CardMark => {
+    if (!prompt) return { selectable: false, activatable: false, selected: false }
+    const anyIdx = (refs: CardRef[]) => refs.findIndex((r) => refMatches(r, inst))
+    switch (prompt.kind) {
+      case 'idle': {
+        const iSum = anyIdx(prompt.summons)
+        const iSp = anyIdx(prompt.specialSummons)
+        const iPos = anyIdx(prompt.posChanges)
+        const iMs = anyIdx(prompt.monsterSets)
+        const iSs = anyIdx(prompt.spellSets)
+        const iAct = anyIdx(prompt.activates)
+        return { activatable: iAct >= 0, selectable: iSum >= 0 || iSp >= 0 || iPos >= 0 || iMs >= 0 || iSs >= 0, selected: false }
+      }
+      case 'battle': {
+        const iAct = anyIdx(prompt.chains)
+        const iAtk = anyIdx(prompt.attacks)
+        return { activatable: iAct >= 0, selectable: iAtk >= 0, selected: false }
+      }
+      case 'chain':
+        return { selectable: false, activatable: anyIdx(prompt.selects) >= 0, selected: false }
+      case 'effectYn':
+        return { selectable: false, activatable: refMatches(prompt.card, inst), selected: false }
+      case 'card': {
+        const i = anyIdx(prompt.selects)
+        return { selectable: i >= 0, activatable: false, selected: i >= 0 && selSet.has(i) }
+      }
+      case 'tribute': {
+        const i = anyIdx(prompt.selects)
+        return { selectable: i >= 0, activatable: false, selected: i >= 0 && selSet.has(i) }
+      }
+      case 'sum': {
+        const i = anyIdx(prompt.selects)
+        return { selectable: i >= 0, activatable: false, selected: i >= 0 && selSet.has(i) }
+      }
+      case 'unselectCard': {
+        const i = anyIdx(prompt.selectCards)
+        const j = anyIdx(prompt.unselectCards)
+        return { selectable: i >= 0, activatable: false, selected: j >= 0 }
+      }
+      default:
+        return { selectable: false, activatable: false, selected: false }
+    }
+  }, [prompt, selSet])
+
+  // 当前提示涉及的候选卡牌 key 集合（用于区域查看器中标记可选）
+  const selectableKeys = useMemo(() => {
+    const s = new Set<string>()
+    if (!prompt) return null
+    const add = (r: CardRef, idx: number, base: number) => {
+      const key = `${r.controller}:${r.location}:${r.sequence}`
+      if (r.overlaySequence) return
+      if (r.location === OcgLocation.HAND || r.location === OcgLocation.MZONE || r.location === OcgLocation.SZONE || r.location === OcgLocation.FZONE) {
+        if (r.location === OcgLocation.FZONE) s.add(`${r.controller}:${0x100}:0`)
+        else s.add(key)
+      } else if (r.location === OcgLocation.GRAVE || r.location === OcgLocation.REMOVED || r.location === OcgLocation.DECK || r.location === OcgLocation.EXTRA) {
+        s.add(key)
+      }
+      void idx; void base
+    }
+    if (prompt.kind === 'card' || prompt.kind === 'tribute' || prompt.kind === 'sum') prompt.selects.forEach((r, i) => add(r, i, 0))
+    if (prompt.kind === 'unselectCard') { prompt.selectCards.forEach((r, i) => add(r, i, 0)); prompt.unselectCards.forEach((r, i) => add(r, i, 0)) }
+    if (prompt.kind === 'counter') prompt.cards.forEach((r, i) => add(r, i, 0))
+    return s
+  }, [prompt])
+
+  const selectedInstKeys = useMemo(() => {
+    const s = new Set<string>()
+    if (!prompt) return s
+    if ((prompt.kind === 'card' || prompt.kind === 'tribute') && sel.length) {
+      for (const i of sel) {
+        const r = prompt.selects[i]
+        if (r && !r.overlaySequence) s.add(r.location === OcgLocation.FZONE ? `${r.controller}:${0x100}:0` : `${r.controller}:${r.location}:${r.sequence}`)
+      }
+    }
+    if (prompt.kind === 'unselectCard') {
+      for (const r of prompt.unselectCards) if (!r.overlaySequence) s.add(`${r.controller}:${r.location}:${r.sequence}`)
+    }
+    return s
+  }, [prompt, sel])
+
+  // ---------------- 交互处理 ----------------
+  const toggleSel = (idx: number, max: number) => {
+    setSel((cur) => (cur.includes(idx) ? cur.filter((i) => i !== idx) : cur.length >= max ? cur : [...cur, idx]))
+  }
+
+  const handlePlaceTap = (pl: Place) => {
+    if (!prompt || (prompt.kind !== 'place' && prompt.kind !== 'disfield')) return
+    const key = `${pl.player}:${pl.location}:${pl.sequence}`
+    let next: Place[]
+    if (placeKeySet.has(key)) next = places.filter((p) => `${p.player}:${p.location}:${p.sequence}` !== key)
+    else {
+      if (places.length >= prompt.count) return
+      next = [...places, pl]
+    }
+    setPlaces(next)
+    if (next.length === prompt.count) {
+      void submit(prompt.kind === 'place' ? Response.place(next) : Response.disfield(next))
+    }
+  }
+
+  const onCardTap = (inst: CardInstance) => {
+    if (!prompt || busy) {
+      if (!busy) setDetail({ code: inst.code, instance: inst })
+      return
+    }
+    switch (prompt.kind) {
+      case 'idle':
+      case 'battle': {
+        const acts = actionsFor(inst)
+        if (acts.length === 0) setDetail({ code: inst.code, instance: inst })
+        else setActionCard(inst)
+        return
+      }
+      case 'chain': {
+        const idx = prompt.selects.findIndex((r) => refMatches(r, inst))
+        if (idx >= 0) void submit(Response.chain(idx))
+        else setDetail({ code: inst.code, instance: inst })
+        return
+      }
+      case 'card': {
+        const idx = prompt.selects.findIndex((r) => refMatches(r, inst))
+        if (idx < 0) { setDetail({ code: inst.code, instance: inst }); return }
+        if (prompt.min === 1 && prompt.max === 1) void submit(Response.card([idx]))
+        else toggleSel(idx, prompt.max)
+        return
+      }
+      case 'tribute': {
+        const idx = prompt.selects.findIndex((r) => refMatches(r, inst))
+        if (idx < 0) { setDetail({ code: inst.code, instance: inst }); return }
+        if (prompt.min === 1 && prompt.max === 1) void submit(Response.tribute([idx]))
+        else toggleSel(idx, prompt.max)
+        return
+      }
+      case 'sum': {
+        const idx = prompt.selects.findIndex((r) => refMatches(r, inst))
+        if (idx < 0) { setDetail({ code: inst.code, instance: inst }); return }
+        toggleSel(idx, Math.max(prompt.max, 1))
+        return
+      }
+      case 'unselectCard': {
+        const si = prompt.selectCards.findIndex((r) => refMatches(r, inst))
+        if (si >= 0) { void submit(Response.unselectCard(si)); return }
+        const ui = prompt.unselectCards.findIndex((r) => refMatches(r, inst))
+        if (ui >= 0) { void submit(Response.unselectCard(prompt.selectCards.length + ui)); return }
+        setDetail({ code: inst.code, instance: inst })
+        return
+      }
+      default:
+        setDetail({ code: inst.code, instance: inst })
+    }
+  }
+
+  const actionsFor = (inst: CardInstance): CardActionItem[] => {
+    if (!prompt) return []
+    const out: CardActionItem[] = []
+    if (prompt.kind === 'idle') {
+      const name = db.name(inst.code)
+      prompt.summons.forEach((r, i) => { if (refMatches(r, inst)) out.push({ key: `sum-${i}`, label: `通常召唤 ${name}`, tone: 'primary', onSelect: () => { setActionCard(null); void submit(Response.idle(SelectIdleCMDAction.SELECT_SUMMON, i)) } }) })
+      prompt.specialSummons.forEach((r, i) => { if (refMatches(r, inst)) out.push({ key: `sp-${i}`, label: `特殊召唤 ${name}`, tone: out.length === 0 ? 'primary' : 'default', onSelect: () => { setActionCard(null); void submit(Response.idle(SelectIdleCMDAction.SELECT_SPECIAL_SUMMON, i)) } }) })
+      prompt.monsterSets.forEach((r, i) => { if (refMatches(r, inst)) out.push({ key: `ms-${i}`, label: `盖放 ${name}`, onSelect: () => { setActionCard(null); void submit(Response.idle(SelectIdleCMDAction.SELECT_MONSTER_SET, i)) } }) })
+      prompt.spellSets.forEach((r, i) => { if (refMatches(r, inst)) out.push({ key: `ss-${i}`, label: `盖放 ${name}`, onSelect: () => { setActionCard(null); void submit(Response.idle(SelectIdleCMDAction.SELECT_SPELL_SET, i)) } }) })
+      prompt.posChanges.forEach((r, i) => { if (refMatches(r, inst)) out.push({ key: `pc-${i}`, label: `变更表示形式 ${name}`, onSelect: () => { setActionCard(null); void submit(Response.idle(SelectIdleCMDAction.SELECT_POS_CHANGE, i)) } }) })
+      prompt.activates.forEach((r, i) => { if (refMatches(r, inst)) out.push({ key: `act-${i}`, label: `发动 ${name}`, description: r.description || undefined, tone: 'primary', onSelect: () => { setActionCard(null); void submit(Response.idle(SelectIdleCMDAction.SELECT_ACTIVATE, i)) } }) })
+    } else if (prompt.kind === 'battle') {
+      const name = db.name(inst.code)
+      prompt.attacks.forEach((r, i) => { if (refMatches(r, inst)) out.push({ key: `atk-${i}`, label: `攻击宣言 ${name}`, tone: 'primary', onSelect: () => { setActionCard(null); void submit(Response.battle(SelectBattleCMDAction.SELECT_BATTLE, i)) } }) })
+      prompt.chains.forEach((r, i) => { if (refMatches(r, inst)) out.push({ key: `ch-${i}`, label: `发动 ${name}`, description: r.description || undefined, tone: 'primary', onSelect: () => { setActionCard(null); void submit(Response.battle(SelectBattleCMDAction.SELECT_CHAIN, i)) } }) })
+    }
+    return out
+  }
+
+  // ---------------- 空状态 ----------------
+  if (!snapshot || !config) {
+    return (
+      <div className="page">
+        <div className="page-header"><button className="btn ghost icon" onClick={() => navigate('/')}>‹</button><h1>决斗</h1></div>
+        <div className="empty">
+          <div className="big">🃏</div>
+          <div>{status === 'initializing' ? '正在启动决斗引擎…' : '当前没有进行中的练习'}</div>
+          <div className="btn-row">
+            <button className="btn primary" onClick={() => navigate('/practice')}>前往练习设置</button>
+            <button className="btn" onClick={() => navigate('/')}>返回首页</button>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  const bottom = snapshot.players[mySeat]
+  const top = snapshot.players[topSeat]
+  const actingSeat: Seat = prompt ? prompt.player : mySeat
+  const handSeat: Seat = prompt && (prompt.kind === 'idle' || prompt.kind === 'battle') ? prompt.player : mySeat
+  const handList = snapshot.players[handSeat].hand
+  const turnPlayer = snapshot.turnPlayer
+  const phaseName = PHASE_NAMES[snapshot.phase] ?? '—'
+  const ended = status === 'ended'
+  const placeMode = prompt && (prompt.kind === 'place' || prompt.kind === 'disfield') ? prompt : null
+
+  // 区域/场地格位渲染
+  const cellClass = (extra: string, validPlace?: boolean, chosen?: boolean) => ['duel-cell', extra, validPlace ? 'highlight' : '', chosen ? 'chosen' : ''].filter(Boolean).join(' ')
+
+  const placeValid = (pl: Place): boolean => Boolean(placeMode && !isPlaceDisabled(placeMode.fieldMask, pl, placeMode.player))
+
+  const renderFieldCard = (inst: CardInstance) => {
+    const m = markFor(inst)
+    const faceDown = isFaceDownOnField(inst)
+    return (
+      <DuelCardTile
+        db={db} instance={inst} faceDown={faceDown}
+        selectable={m.selectable} activatable={m.activatable} selected={m.selected}
+        chain={chainOf(inst)}
+        ctrlMark={inst.owner !== inst.controller ? '转' : undefined}
+        onTap={() => onCardTap(inst)}
+        onLongPress={() => setDetail({ code: inst.code, instance: inst })}
+      />
+    )
+  }
+
+  const renderRow = (seat: Seat, kind: 'mzone' | 'szone') => {
+    if (kind === 'mzone') {
+      return (
+        <div className={`zone-row ${seat === topSeat ? 'opp-row' : ''}`}>
+          {[0, 1, 2, 3, 4].map((seq) => {
+            const inst = snapshot.players[seat].mzone[seq]
+            const pl: Place = { player: seat, location: OcgLocation.MZONE, sequence: seq }
+            const valid = placeValid(pl)
+            const chosen = placeKeySet.has(`${pl.player}:${pl.location}:${pl.sequence}`)
+            return (
+              <div key={seq} className={cellClass('', valid, chosen)} onClick={!inst && valid ? () => handlePlaceTap(pl) : undefined}>
+                {inst ? renderFieldCard(inst) : valid ? <span className="cell-tag em" style={{ color: 'var(--green)' }}>放置</span> : null}
+              </div>
+            )
+          })}
+        </div>
+      )
+    }
+    // 魔陷行：场地格 + 5 个魔陷格（0 与 4 同时为灵摆区）
+    const fzone = snapshot.players[seat].fzone
+    const fPlace: Place = { player: seat, location: OcgLocation.SZONE, sequence: 5 }
+    const fValid = placeValid(fPlace)
+    const fChosen = placeKeySet.has(`${fPlace.player}:${fPlace.location}:${fPlace.sequence}`)
+    const cells = (
+      <>
+        <div className={cellClass('', fValid, fChosen)} onClick={!fzone && fValid ? () => handlePlaceTap(fPlace) : undefined}>
+          {fzone ? renderFieldCard(fzone) : <span className="cell-tag fz">{fValid ? '放置场地' : '场地'}</span>}
+        </div>
+        {[0, 1, 2, 3, 4].map((seq) => {
+          const inst = snapshot.players[seat].szone[seq]
+          const pl: Place = { player: seat, location: OcgLocation.SZONE, sequence: seq }
+          const valid = placeValid(pl)
+          const chosen = placeKeySet.has(`${pl.player}:${pl.location}:${pl.sequence}`)
+          const isPendSlot = seq === 0 || seq === 4
+          return (
+            <div key={seq} className={cellClass('', valid, chosen)} onClick={!inst && valid ? () => handlePlaceTap(pl) : undefined}>
+              {inst ? renderFieldCard(inst) : valid ? <span className="cell-tag em" style={{ color: 'var(--green)' }}>{isPendSlot ? '摆/魔陷' : '放置'}</span> : isPendSlot ? <span className="cell-tag pz">摆</span> : null}
+            </div>
+          )
+        })}
+      </>
+    )
+    return <div className={`zone-row back ${seat === topSeat ? 'opp-row' : ''}`}>{cells}</div>
+  }
+
+  const renderEmzone = () => {
+    const cells = [0, 1].map((idx) => {
+      const inst = snapshot.emzone[idx]
+      const pl: Place = { player: placeMode ? placeMode.player : mySeat, location: OcgLocation.MZONE, sequence: 5 + idx }
+      const valid = placeValid(pl)
+      const chosen = placeKeySet.has(`${pl.player}:${pl.location}:${pl.sequence}`)
+      return (
+        <div key={idx} className={cellClass('', valid, chosen)} onClick={!inst && valid ? () => handlePlaceTap(pl) : undefined}>
+          {inst ? renderFieldCard(inst) : <span className="cell-tag em">{valid ? '放置额外怪兽' : '额外怪兽区'}</span>}
+        </div>
+      )
+    })
+    const activeChain = snapshot.chain.length > 0 ? snapshot.chain[snapshot.chain.length - 1] : null
+    return (
+      <div className="emu-row">
+        {cells[0]}
+        <div className="phase-chip">
+          <span className="ph">{phaseName}</span>
+          <span className="tp">{turnPlayer === mySeat ? '我方回合' : '对方回合'} · 第{snapshot.turn}回合</span>
+          {activeChain ? <span className="ch">连锁 {snapshot.chain.length}：{db.name(activeChain.code)}</span> : null}
+        </div>
+        {cells[1]}
+      </div>
+    )
+  }
+
+  const renderOppHand = () => {
+    const hand = snapshot.players[topSeat].hand
+    return (
+      <div className="duel-hand-opp" onClick={() => { if (hand.length) setActionCard(null) }}>
+        {hand.slice(0, 7).map((c, i) => revealOppHand
+          ? <span key={c.key} className="mini-face" style={{ width: 34, fontFamily: 'inherit' }} title={db.name(c.code)}>{db.name(c.code).slice(0, 2)}</span>
+          : <span key={i} className="mini-back" />)}
+        {hand.length > 7 && <span className="more">+{hand.length - 7}</span>}
+        {hand.length === 0 && <span className="tiny mute">对方手牌：0</span>}
+      </div>
+    )
+  }
+
+  const renderHand = () => (
+    <div className="duel-hand-wrap">
+      {handSeat !== mySeat && (
+        <div className="tiny" style={{ textAlign: 'center', color: 'var(--gold)', fontWeight: 700 }}>对方（玩家{handSeat + 1}）手牌 · 操作中</div>
+      )}
+      {handList.length === 0
+        ? <div className="duel-hand-empty">手牌为空</div>
+        : (
+          <div className="duel-hand-scroll">
+            {handList.map((c) => {
+              const m = markFor(c)
+              return (
+                <div key={c.key} className="duel-hand-card">
+                  <DuelCardTile
+                    db={db} instance={c} faceDown={false}
+                    selectable={m.selectable} activatable={m.activatable} selected={m.selected}
+                    chain={chainOf(c)}
+                    onTap={() => onCardTap(c)}
+                    onLongPress={() => setDetail({ code: c.code, instance: c })}
+                  />
+                </div>
+              )
+            })}
+          </div>
+        )}
+    </div>
+  )
+
+  const zoneChips = (seat: Seat) => {
+    const p = snapshot.players[seat]
+    const open = (kind: ZoneKind) => setZoneView({ seat, kind })
+    return (
+      <>
+        <button className="zone-chip" onClick={() => open('grave')} aria-label="墓地">墓<b>{p.grave.length}</b></button>
+        <button className="zone-chip" onClick={() => open('banished')} aria-label="除外区">除<b>{p.banished.length}</b></button>
+        <button className="zone-chip" onClick={() => open('extra')} aria-label="额外卡组">额<b>{p.extra.length}</b></button>
+        <button className="zone-chip" onClick={() => open('deck')} aria-label="主卡组">卡<b>{p.deckCount}</b></button>
+        <button className="zone-chip" onClick={() => open('deck')} aria-label="手牌数" style={{ display: 'none' }}>手<b>{p.hand.length}</b></button>
+      </>
+    )
+  }
+
+  const lpBar = (seat: Seat) => {
+    const p = snapshot.players[seat]
+    const pct = Math.max(0, Math.min(100, (p.lp / Math.max(1, config.lp[seat])) * 100))
+    return (
+      <div className={`duel-player-bar ${actingSeat === seat && !ended ? 'active' : ''}`}>
+        <span className="who">{seatLabel(seat)}</span>
+        <span className={`lp ${p.lp <= Math.max(1, config.lp[seat]) * 0.25 ? 'low' : ''}`}>LP {p.lp}</span>
+        <span className="lp-bar"><i style={{ width: `${pct}%` }} /></span>
+        <span className="zone-chip" aria-label="手牌数量">手<b>{p.hand.length}</b></span>
+        {zoneChips(seat)}
+      </div>
+    )
+  }
+
+  // ---------------- 提示文案 ----------------
+  const promptText = (() => {
+    if (ended) return null
+    if (!prompt) return { main: busy ? '引擎处理中…' : '等待中…', hint: '' }
+    const who = seatLabel(prompt.player)
+    const hint = promptHint || ''
+    switch (prompt.kind) {
+      case 'idle':
+        return { main: `${who}行动：点击卡牌操作，或选择下方按钮`, hint }
+      case 'battle':
+        return { main: `${who}战斗阶段行动：点击怪兽攻击或发动效果`, hint }
+      case 'chain': {
+        if (prompt.selects.length === 0) return { main: prompt.forced ? '必须处理的效果' : '没有可发动的效果', hint }
+        return { main: prompt.forced ? `${who}：必须选择要发动的效果` : `${who}：是否连锁发动效果？`, hint: hint || (prompt.speCount === 0x7f ? '请选择要发动效果的卡牌' : '') }
+      }
+      case 'effectYn':
+        return { main: `${who}：「${db.name(prompt.card.code)}」${prompt.description ? `— ${prompt.description}` : ''}`, hint: '是否发动？' }
+      case 'yesNo':
+        return { main: `${who}：${prompt.description || '请确认'}`, hint }
+      case 'option':
+        return { main: `${who}：${hint || '请选择效果选项'}`, hint: '' }
+      case 'card':
+        return { main: `${who}：${hint || '请选择卡牌'}`, hint: `需选择 ${prompt.min}${prompt.max !== prompt.min ? `~${prompt.max}` : ''} 张（已选 ${sel.length}）` }
+      case 'unselectCard':
+        return { main: `${who}：${hint || '请选择卡牌'}`, hint }
+      case 'place':
+        return { main: `${who}：请选择 ${prompt.count} 个区域放置卡牌`, hint: hint || (places.length ? `已选 ${places.length}/${prompt.count}` : '点击高亮区域') }
+      case 'disfield':
+        return { main: `${who}：请选择 ${prompt.count} 个区域使其不可使用`, hint: hint || (places.length ? `已选 ${places.length}/${prompt.count}` : '点击高亮区域') }
+      case 'position':
+        return { main: `${who}：「${db.name(prompt.code)}」请选择表示形式`, hint }
+      case 'tribute':
+        return { main: `${who}：请选择解放的卡牌`, hint: `需选择 ${prompt.min}${prompt.max !== prompt.min ? `~${prompt.max}` : ''} 张（已选 ${sel.length}）` }
+      case 'counter':
+        return { main: `${who}：请取除 ${prompt.count} 个指示物`, hint }
+      case 'sum':
+        return { main: `${who}：请选择卡牌使合计值满足条件`, hint: prompt.min || prompt.max ? `需选择 ${prompt.min}~${prompt.max} 张（已选 ${sel.length}）` : '' }
+      case 'sortCard':
+      case 'sortChain':
+        return { main: `${who}：请排列卡牌顺序`, hint }
+      case 'announceRace':
+        return { main: `${who}：请宣言 ${prompt.count} 个种族`, hint: `已选 ${announceSel.length}/${prompt.count}` }
+      case 'announceAttrib':
+        return { main: `${who}：请宣言 ${prompt.count} 个属性`, hint: `已选 ${announceSel.length}/${prompt.count}` }
+      case 'announceCard':
+        return { main: `${who}：请宣言 1 张卡名`, hint }
+      case 'announceNumber':
+        return { main: `${who}：请宣言一个数值`, hint }
+      case 'rps':
+        return { main: `${who}：猜拳！请选择手势`, hint }
+    }
+  })()
+
+  // ---------------- 底部面板（按提示类型） ----------------
+  const renderPickPanel = () => {
+    if (!prompt || ended) return null
+    switch (prompt.kind) {
+      case 'chain': {
+        if (prompt.selects.length === 0) {
+          return (
+            <div className="pick-panel">
+              <div className="pick-head"><span className="title">连锁</span></div>
+              <div style={{ padding: '0 12px 10px' }}>
+                <button className="btn block" onClick={() => submit(Response.chain(null))} disabled={prompt.forced || busy}>{prompt.forced ? '必须发动（无可选项，异常）' : '不发动（放弃）'}</button>
+              </div>
+            </div>
+          )
+        }
+        return (
+          <div className="pick-panel">
+            <div className="pick-head"><span className="title">选择要发动的效果</span></div>
+            <div className="pick-list">
+              {prompt.selects.map((c, i) => (
+                <button key={`${i}-${c.code}-${c.sequence}`} className="pick-item" onClick={() => submit(Response.chain(i))}>
+                  <div className="grow col" style={{ gap: 1 }}>
+                    <span className="pname">{db.name(c.code)} <span className="tiny mute">· {locShort(c.location)}</span></span>
+                    <span className="pdesc">{c.description || (c.location === OcgLocation.HAND ? '从手牌发动' : '发动效果')}</span>
+                  </div>
+                  <span className="badge gold">发动</span>
+                </button>
+              ))}
+              {!prompt.forced && (
+                <button className="btn block" onClick={() => submit(Response.chain(null))} disabled={busy}>不发动（放弃连锁）</button>
+              )}
+            </div>
+          </div>
+        )
+      }
+      case 'effectYn':
+        return (
+          <div className="pick-panel">
+            <div style={{ padding: '10px 12px' }} className="btn-row">
+              <button className="btn primary grow" onClick={() => submit(Response.effectYn(true))} disabled={busy}>发动效果</button>
+              <button className="btn grow" onClick={() => submit(Response.effectYn(false))} disabled={busy}>不发动</button>
+            </div>
+          </div>
+        )
+      case 'yesNo':
+        return (
+          <div className="pick-panel">
+            <div style={{ padding: '10px 12px' }} className="btn-row">
+              <button className="btn primary grow" onClick={() => submit(Response.yesNo(true))} disabled={busy}>是</button>
+              <button className="btn grow" onClick={() => submit(Response.yesNo(false))} disabled={busy}>否</button>
+            </div>
+          </div>
+        )
+      case 'option':
+        return (
+          <div className="pick-panel">
+            <div className="pick-list">
+              {prompt.options.map((o, i) => (
+                <button key={i} className="pick-item" onClick={() => submit(Response.option(i))} disabled={busy}>
+                  <span className="pname grow" style={{ whiteSpace: 'normal' }}>{o || `选项 ${i + 1}`}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )
+      case 'card':
+      case 'tribute': {
+        const refs = prompt.selects
+        const isTribute = prompt.kind === 'tribute'
+        const single = prompt.min === 1 && prompt.max === 1
+        const canConfirm = sel.length >= prompt.min && sel.length <= prompt.max
+        const confirm = () => { if (canConfirm) void submit(isTribute ? Response.tribute(sel) : Response.card(sel)) }
+        return (
+          <div className="pick-panel">
+            <div className="pick-list">
+              {refs.map((r, i) => {
+                const on = selSet.has(i)
+                return (
+                  <button key={i} className={`pick-item ${on ? 'on' : ''}`} onClick={() => { if (single) void submit(isTribute ? Response.tribute([i]) : Response.card([i])); else toggleSel(i, prompt.max) }}>
+                    <span className="pcheck">{on ? '✓' : ''}</span>
+                    <span className="grow col" style={{ gap: 1 }}>
+                      <span className="pname">{db.name(r.code)}</span>
+                      <span className="pdesc">{locShort(r.location)}{(r.location === OcgLocation.MZONE || r.location === OcgLocation.SZONE) ? ` ${r.sequence + 1}` : ''}{isTribute && ((r as { releaseParam?: number }).releaseParam ?? 0) > 1 ? ` · 可解放 ${(r as { releaseParam?: number }).releaseParam} 只` : ''}</span>
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+            {!single && (
+              <div className="btn-row" style={{ padding: '8px 12px 4px' }}>
+                {prompt.canCancel && <button className="btn" onClick={() => submit(isTribute ? Response.tribute(null) : Response.card(null))} disabled={busy}>取消</button>}
+                <button className="btn primary grow" disabled={!canConfirm || busy} onClick={confirm}>确认选择（{sel.length}）</button>
+              </div>
+            )}
+            {single && prompt.canCancel && (
+              <div className="btn-row" style={{ padding: '8px 12px 4px' }}>
+                <button className="btn block" onClick={() => submit(isTribute ? Response.tribute(null) : Response.card(null))} disabled={busy}>取消</button>
+              </div>
+            )}
+          </div>
+        )
+      }
+      case 'unselectCard': {
+        return (
+          <div className="pick-panel">
+            <div className="pick-list">
+              {prompt.selectCards.map((r, i) => (
+                <button key={`s-${i}`} className="pick-item" onClick={() => submit(Response.unselectCard(i))}>
+                  <span className="pcheck" />
+                  <span className="grow col" style={{ gap: 1 }}>
+                    <span className="pname">{db.name(r.code)}</span>
+                    <span className="pdesc">可选中 · {locShort(r.location)}</span>
+                  </span>
+                </button>
+              ))}
+              {prompt.unselectCards.map((r, i) => (
+                <button key={`u-${i}`} className="pick-item on" onClick={() => submit(Response.unselectCard(prompt.selectCards.length + i))}>
+                  <span className="pcheck">✓</span>
+                  <span className="grow col" style={{ gap: 1 }}>
+                    <span className="pname">{db.name(r.code)}</span>
+                    <span className="pdesc">已选中（点击取消选择）· {locShort(r.location)}</span>
+                  </span>
+                </button>
+              ))}
+            </div>
+            <div className="btn-row" style={{ padding: '8px 12px 4px' }}>
+              {prompt.canCancel && <button className="btn" onClick={() => submit(Response.unselectCard(null))}>取消</button>}
+              {prompt.canFinish && <button className="btn primary grow" onClick={() => submit(Response.unselectCard(null))}>完成选择</button>}
+            </div>
+          </div>
+        )
+      }
+      case 'place':
+      case 'disfield':
+        return (
+          <div className="pick-panel">
+            <div className="row wrap" style={{ padding: '8px 12px 6px' }}>
+              {places.map((pl, i) => (
+                <span key={i} className="chip gold">{pl.player === mySeat ? '我方' : '对方'}{pl.location === OcgLocation.MZONE ? '怪兽区' : '魔陷区'}{pl.sequence + 1}</span>
+              ))}
+              {places.length > 0 && <button className="btn xs ghost" onClick={() => setPlaces([])}>清空</button>}
+            </div>
+          </div>
+        )
+      case 'position': {
+        const opts: { pos: number; label: string }[] = [
+          { pos: 0x1, label: '表侧攻击表示' }, { pos: 0x4, label: '表侧守备表示' }, { pos: 0x8, label: '里侧守备表示' }, { pos: 0x2, label: '里侧攻击表示' },
+        ].filter((o) => (prompt.positions & o.pos) !== 0)
+        return (
+          <div className="pick-panel">
+            <div className="pick-list">
+              {opts.map((o) => (
+                <button key={o.pos} className="pick-item" onClick={() => submit(Response.position(o.pos))} disabled={busy}>
+                  <span className="pname grow">{o.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )
+      }
+      case 'counter': {
+        const counts = counterCounts ?? prompt.cards.map(() => 0)
+        const total = counts.reduce((a, b) => a + b, 0)
+        return (
+          <div className="pick-panel">
+            <div className="pick-list">
+              {prompt.cards.map((c, i) => (
+                <div key={i} className="pick-item" style={{ cursor: 'default' }}>
+                  <span className="pname grow">{db.name(c.code)} <span className="tiny mute">（可取出 {c.count}）</span></span>
+                  <div className="stepper">
+                    <button onClick={() => setCounterCounts(counts.map((v, j) => (j === i ? Math.max(0, v - 1) : v)))}>−</button>
+                    <span className="val">{counts[i]}</span>
+                    <button onClick={() => setCounterCounts(counts.map((v, j) => (j === i ? Math.min(c.count, v + 1) : v)))}>＋</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="btn-row" style={{ padding: '8px 12px 4px' }}>
+              <button className="btn primary grow" disabled={total !== prompt.count || busy} onClick={() => submit(Response.counter(counts))}>确认取除（{total}/{prompt.count}）</button>
+            </div>
+          </div>
+        )
+      }
+      case 'sum': {
+        return (
+          <div className="pick-panel">
+            <div className="pick-list">
+              {prompt.selectsMust.map((c, i) => (
+                <div key={`m-${i}`} className="pick-item on" style={{ opacity: 0.85 }}>
+                  <span className="pcheck">✓</span>
+                  <span className="pname grow">{db.name(c.code)} <span className="tiny mute">（必须选择，数值 {c.amount}）</span></span>
+                </div>
+              ))}
+              {prompt.selects.map((c, i) => {
+                const on = selSet.has(i)
+                return (
+                  <button key={i} className={`pick-item ${on ? 'on' : ''}`} onClick={() => toggleSel(i, Math.max(prompt.max, 1))}>
+                    <span className="pcheck">{on ? '✓' : ''}</span>
+                    <span className="pname grow">{db.name(c.code)} <span className="tiny mute">数值 {c.amount}</span></span>
+                  </button>
+                )
+              })}
+            </div>
+            <div className="btn-row" style={{ padding: '8px 12px 4px' }}>
+              <button className="btn primary grow" disabled={busy || (prompt.selectMax === 0 && (sel.length < prompt.min || sel.length > prompt.max)) || sel.length === 0} onClick={() => submit(Response.sum(sel))}>确认选择（{sel.length}）</button>
+            </div>
+          </div>
+        )
+      }
+      case 'sortCard':
+      case 'sortChain': {
+        const order = sortOrder ?? prompt.cards.map((_, i) => i)
+        const move = (pos: number, dir: -1 | 1) => {
+          const j = pos + dir
+          if (j < 0 || j >= order.length) return
+          const next = order.slice()
+          ;[next[pos], next[j]] = [next[j], next[pos]]
+          setSortOrder(next)
+        }
+        return (
+          <div className="pick-panel">
+            <div className="pick-list">
+              {order.map((cardIdx, pos) => (
+                <div key={cardIdx} className="pick-item" style={{ cursor: 'default' }}>
+                  <span className="badge">{pos + 1}</span>
+                  <span className="pname grow">{db.name(prompt.cards[cardIdx].code)} <span className="tiny mute">{locShort(prompt.cards[cardIdx].location)}</span></span>
+                  <button className="btn xs" disabled={pos === 0} onClick={() => move(pos, -1)}>↑</button>
+                  <button className="btn xs" disabled={pos === order.length - 1} onClick={() => move(pos, 1)}>↓</button>
+                </div>
+              ))}
+            </div>
+            <div className="btn-row" style={{ padding: '8px 12px 4px' }}>
+              <button className="btn primary grow" disabled={busy} onClick={() => submit(Response.sortCard(order))}>确认顺序</button>
+            </div>
+          </div>
+        )
+      }
+      case 'announceRace': {
+        const items = RACE_LIST.map((r, i) => ({ r, i })).filter(({ r }) => (BigInt(prompt.available) & r.bit) !== 0n).slice(0, 32)
+        return (
+          <div className="pick-panel">
+            <div className="chips" style={{ padding: '10px 12px', maxHeight: '28dvh', overflowY: 'auto' }}>
+              {items.map(({ r, i }) => {
+                const on = announceSel.includes(i)
+                return (
+                  <button key={i} className={`chip chip-btn ${on ? 'active' : ''}`} onClick={() => setAnnounceSel(on ? announceSel.filter((x) => x !== i) : announceSel.length >= prompt.count ? announceSel : [...announceSel, i])}>{r.zh}</button>
+                )
+              })}
+            </div>
+            <div className="btn-row" style={{ padding: '4px 12px 6px' }}>
+              <button className="btn primary grow" disabled={announceSel.length !== prompt.count || busy} onClick={() => submit(Response.announceRace(announceSel.map((i) => RACE_LIST[i].bit)))}>确认宣言（{announceSel.length}/{prompt.count}）</button>
+            </div>
+          </div>
+        )
+      }
+      case 'announceAttrib': {
+        const items = ATTRIBUTE_LIST.filter((a) => (prompt.available & a.bit) !== 0)
+        return (
+          <div className="pick-panel">
+            <div className="chips" style={{ padding: '10px 12px' }}>
+              {items.map((a) => {
+                const on = announceSel.includes(a.bit)
+                return (
+                  <button key={a.bit} className={`chip chip-btn ${on ? 'active' : ''}`} onClick={() => setAnnounceSel(on ? announceSel.filter((x) => x !== a.bit) : announceSel.length >= prompt.count ? announceSel : [...announceSel, a.bit])}>{a.zh}属性</button>
+                )
+              })}
+            </div>
+            <div className="btn-row" style={{ padding: '4px 12px 6px' }}>
+              <button className="btn primary grow" disabled={announceSel.length !== prompt.count || busy} onClick={() => submit(Response.announceAttrib(announceSel))}>确认宣言（{announceSel.length}/{prompt.count}）</button>
+            </div>
+          </div>
+        )
+      }
+      case 'announceCard':
+        return (
+          <div className="pick-panel">
+            <div className="btn-row" style={{ padding: '10px 12px' }}>
+              <button className="btn primary grow" onClick={() => setAnnouncePickerOpen(true)}>选择要宣言的卡牌…</button>
+            </div>
+            <AnnounceCardPicker open={announcePickerOpen} opcodes={prompt.opcodes} onClose={() => setAnnouncePickerOpen(false)} onPick={(code) => { setAnnouncePickerOpen(false); void submit(Response.announceCard(code)) }} />
+          </div>
+        )
+      case 'announceNumber':
+        return (
+          <div className="pick-panel">
+            <div className="pick-list">
+              {prompt.options.map((v, i) => (
+                <button key={i} className="pick-item" onClick={() => submit(Response.announceNumber(v))} disabled={busy}>
+                  <span className="pname grow" style={{ textAlign: 'center', fontSize: 16 }}>{v}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )
+      case 'rps':
+        return (
+          <div className="pick-panel">
+            <div className="btn-row" style={{ padding: '10px 12px' }}>
+              <button className="btn primary grow" onClick={() => submit(Response.rps(2))}>✊ 石头</button>
+              <button className="btn grow" onClick={() => submit(Response.rps(1))}>✌️ 剪刀</button>
+              <button className="btn grow" onClick={() => submit(Response.rps(3))}>✋ 布</button>
+            </div>
+          </div>
+        )
+      default:
+        return null
+    }
+  }
+
+  const isMyPrompt = prompt?.player === mySeat
+  const promptBoxClass = !prompt ? 'idle' : prompt.kind === 'idle' ? 'idle' : isMyPrompt ? 'mine' : ''
+
+  const actionButtons = (() => {
+    if (!prompt || busy || ended) return null
+    if (prompt.kind === 'idle') {
+      return (
+        <>
+          {prompt.toBp && <button className="btn" onClick={() => submit(Response.idle(SelectIdleCMDAction.TO_BP, null))}>进入战斗阶段</button>}
+          {prompt.shuffle && <button className="btn" onClick={() => submit(Response.idle(SelectIdleCMDAction.SHUFFLE, null))}>洗切卡组</button>}
+          {prompt.toEp && <button className="btn primary grow" onClick={() => submit(Response.idle(SelectIdleCMDAction.TO_EP, null))}>结束回合</button>}
+        </>
+      )
+    }
+    if (prompt.kind === 'battle') {
+      return (
+        <>
+          {prompt.toM2 && <button className="btn" onClick={() => submit(Response.battle(SelectBattleCMDAction.TO_M2, null))}>主要阶段 2</button>}
+          {prompt.toEp && <button className="btn primary grow" onClick={() => submit(Response.battle(SelectBattleCMDAction.TO_EP, null))}>结束回合</button>}
+        </>
+      )
+    }
+    return null
+  })()
+
+  // 可回退的历史点（非自动、非结束）
+  const rewindPoints = history.map((h, i) => ({ h, i })).filter(({ h }) => h.promptKind !== 'end' && !h.auto)
+
+  const actionInst = actionCard ? (actionCard) : null
+
+  return (
+    <div className="duel-page" onContextMenu={(e) => e.preventDefault()}>
+      <div className="duel-top">
+        <button className="btn icon" aria-label="菜单" onClick={() => setMenuOpen(true)}>☰</button>
+        <div className={`turn-chip ${turnPlayer === topSeat ? 'opp' : ''}`}>
+          <span className="dot" />
+          <span>第 {snapshot.turn} 回合 · {turnPlayer === mySeat ? '我方回合' : '对方回合'} · {phaseName}</span>
+        </div>
+        <button className="btn icon" aria-label="日志" onClick={() => setLogOpen(true)}>≡</button>
+      </div>
+
+      {lpBar(topSeat)}
+      {renderOppHand()}
+
+      <div className="duel-board">
+        {renderRow(topSeat, 'szone')}
+        {renderRow(topSeat, 'mzone')}
+        {renderEmzone()}
+        {renderRow(mySeat, 'mzone')}
+        {renderRow(mySeat, 'szone')}
+      </div>
+
+      {renderHand()}
+
+      <div className="duel-bottom">
+        {lpBar(mySeat)}
+        {error && <div className="log-line error" style={{ borderRadius: 8 }}>错误：{error}</div>}
+        {autoFailed && !ended && <div className="log-line error" style={{ borderRadius: 8 }}>被动对手无法自动处理当前选择，请代为完成。</div>}
+        {promptText && (
+          <div className={`duel-prompt-box ${promptBoxClass}`}>
+            <div className="ptext">
+              <div><b>{promptText.main}</b></div>
+              {promptText.hint ? <div className="hint">{promptText.hint}</div> : null}
+            </div>
+            {busy && <span className="tiny muted">处理中…</span>}
+          </div>
+        )}
+        {!ended && actionButtons && <div className="duel-action-row">{actionButtons}</div>}
+        {!ended && renderPickPanel()}
+      </div>
+
+      {ended && (
+        <div className="duel-result">
+          <div className="rt">{winner ? (winner.player === mySeat ? '🏆 胜利' : winner.player === topSeat ? '败北' : '平局') : '练习已结束'}</div>
+          <div className="rs">{winner ? `${seatLabel(winner.player)}获胜 · ${db.victoryText(winner.reason)} · 共 ${snapshot.turn} 回合` : '本局练习已结束'}</div>
+          <div className="btn-col" style={{ width: 'min(300px, 82vw)' }}>
+            <button className="btn primary lg" onClick={async () => { try { await getDuelController().restart({}) ; navigate('/duel') } catch (e) { toast(e instanceof Error ? e.message : String(e), true) } }}>相同起手再来一局</button>
+            <button className="btn" onClick={async () => { try { await getDuelController().restart({ newSeed: true }); navigate('/duel') } catch (e) { toast(e instanceof Error ? e.message : String(e), true) } }}>随机新起手再来一局</button>
+            <button className="btn" onClick={() => { void saveRecord() }} disabled={saving}>{saving ? '保存中…' : '保存练习记录'}</button>
+            <button className="btn ghost" onClick={() => navigate('/practice')}>返回练习设置</button>
+          </div>
+        </div>
+      )}
+
+      {/* 卡牌操作面板 */}
+      <ActionSheet
+        open={Boolean(actionInst) && !ended}
+        title={actionInst ? `「${db.name(actionInst.code)}」` : ''}
+        subtitle={actionInst ? `${cardTypeLabel(actionInst.type || (db.get(actionInst.code)?.type ?? 0))} · ${locShort(actionInst.location)}${actionInst.location === OcgLocation.MZONE || actionInst.location === OcgLocation.SZONE ? ` ${actionInst.sequence + 1}` : ''}${actionInst.overlayCount ? ` · 超量素材 ${actionInst.overlayCount}` : ''}` : ''}
+        actions={actionInst ? actionsFor(actionInst) : []}
+        onDetail={actionInst ? () => { setDetail({ code: actionInst.code, instance: actionInst }); setActionCard(null) } : undefined}
+        onClose={() => setActionCard(null)}
+      />
+
+      <CardDetailSheet
+        open={Boolean(detail)} code={detail?.code ?? 0} instance={detail?.instance ?? null}
+        onClose={() => setDetail(null)}
+      />
+
+      <ZoneViewerSheet
+        db={db} open={Boolean(zoneView)} seat={zoneView?.seat ?? mySeat} kind={zoneView?.kind ?? null}
+        seatLabel={seatLabel} revealDecks={config.revealDecks}
+        selectableCodes={selectableKeys} selectedKeys={selectedInstKeys}
+        onTapCard={(inst, kind) => {
+          if (prompt && prompt.kind === 'card' && prompt.min === 1 && prompt.max === 1) {
+            // 单选提示：若点击的是候选项则直接提交并关闭查看器
+            const idx = prompt.selects.findIndex((r) => refMatches(r, inst))
+            if (idx >= 0) { setZoneView(null); void submit(Response.card([idx])); return }
+          }
+          if (prompt && prompt.kind === 'tribute' && prompt.min === 1 && prompt.max === 1) {
+            const idx = prompt.selects.findIndex((r) => refMatches(r, inst))
+            if (idx >= 0) { setZoneView(null); void submit(Response.tribute([idx])); return }
+          }
+          onCardTap(inst)
+          void kind
+        }}
+        onLongPressCard={(inst) => setDetail({ code: inst.code, instance: inst })}
+        onClose={() => setZoneView(null)}
+      />
+
+      <MaterialsSheet db={db} open={Boolean(matsView)} title={matsView?.title ?? ''} codes={matsView?.codes ?? []} onClose={() => setMatsView(null)} />
+      <LogSheet open={logOpen} log={log} onClose={() => setLogOpen(false)} />
+
+      {/* 菜单 */}
+      <Sheet open={menuOpen} title="对局菜单" onClose={() => setMenuOpen(false)}>
+        <div className="btn-col">
+          <div className="small muted">当前：第 {snapshot.turn} 回合 · {phaseName} · {config.deckName0 ?? '己方'} vs {config.deckName1 ?? '对方'}</div>
+          <button className="btn primary" disabled={busy} onClick={async () => { setMenuOpen(false); try { await getDuelController().restart({}); toast('已按相同配置与种子重新开始') } catch (e) { toast(e instanceof Error ? e.message : String(e), true) } }}>一键重开（相同起手与种子）</button>
+          <button className="btn" disabled={busy} onClick={async () => { setMenuOpen(false); try { await getDuelController().restart({ newSeed: true }); toast('已使用新的随机种子重新开始') } catch (e) { toast(e instanceof Error ? e.message : String(e), true) } }}>重新开始（新的随机起手）</button>
+          <button className="btn" disabled={busy} onClick={async () => { setMenuOpen(false); try { await getDuelController().restart({ newSeed: true, clearCustomHands: true }); toast('已清除自定义起手并重新开始') } catch (e) { toast(e instanceof Error ? e.message : String(e), true) } }}>清除自定义起手并重开</button>
+          <button className="btn" onClick={() => { void saveRecord() }} disabled={saving}>{saving ? '保存中…' : '保存练习记录'}</button>
+          <button className="btn" onClick={() => { setMenuOpen(false); setLogOpen(true) }}>查看决斗日志（{log.length}）</button>
+          <div className="divider" />
+          <div className="section-title" style={{ margin: '0 0 4px' }}>回退到之前的操作</div>
+          {rewindPoints.length <= 1 ? <div className="tiny muted">暂无可回退的操作（销毁并重建引擎后重放已记录的响应）。</div> : (
+            <div className="pick-list" style={{ maxHeight: '24dvh', padding: 0 }}>
+              {rewindPoints.slice().reverse().map(({ h, i }) => (
+                <button key={i} className="pick-item" disabled={busy || i === currentIndex} onClick={async () => {
+                  setMenuOpen(false)
+                  try {
+                    await getDuelController().rewindTo(i)
+                    toast(`已回退到：${h.label}`)
+                  } catch (e) {
+                    toast(e instanceof Error ? e.message : String(e), true)
+                  }
+                }}>
+                  <span className="badge">{i + 1}</span>
+                  <span className="grow col" style={{ gap: 1 }}>
+                    <span className="pname">{h.label}</span>
+                    <span className="pdesc">{h.auto ? '自动响应' : h.responseLabel ? `已执行：${h.responseLabel}` : '当前节点'}</span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="divider" />
+          <button className="btn danger" onClick={async () => { setMenuOpen(false); await getDuelController().abort(); }}>快速结束本局</button>
+          <button className="btn ghost" onClick={async () => { setMenuOpen(false); await getDuelController().dispose(); navigate('/') }}>结束并返回首页</button>
+        </div>
+      </Sheet>
+    </div>
+  )
+}
+
+/** 宣言卡名时的全卡池筛选（按引擎 opcode 规则过滤） */
+function AnnounceCardPicker(props: { open: boolean; opcodes: bigint[]; onClose: () => void; onPick: (code: number) => void }) {
+  const db = useAppStore((s) => s.db)!
+  const matched = useMemo(() => {
+    const set = new Set<number>()
+    const opcodes = props.opcodes
+    for (const c of db.cards) {
+      if (c.type & CardType.TOKEN) continue
+      try {
+        if (cardMatchesOpcode(toOcgCardData(c), opcodes as never)) set.add(c.code)
+      } catch { /* 忽略无法求值的条件 */ }
+    }
+    return set
+  }, [db, props.opcodes])
+  return (
+    <CardPickerSheet
+      open={props.open}
+      title="选择要宣言的卡牌"
+      onClose={props.onClose}
+      onPick={props.onPick}
+      filter={(c) => matched.has(c.code)}
+      hint={`符合宣言条件的卡牌共 ${matched.size} 张；可输入卡名或卡密搜索。`}
+    />
+  )
+}
+
+// 保留给将来“失败原因/日志导出”功能使用
+export function extractLogText(log: LogEntry[]): string[] {
+  return log.map((l) => l.text)
+}
+
+// 供调试：将事件转换为文本
+export function debugFormat(events: Parameters<typeof formatEvents>[0], db: Parameters<typeof formatEvents>[1]) {
+  return formatEvents(events, db)
+}
+
+export { positionLabel }

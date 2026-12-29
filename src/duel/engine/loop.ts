@@ -85,6 +85,11 @@ export class DuelLoop {
       break
     }
 
+    // 引擎判定胜负后会持续发送 WIN 消息但不再清空处理器队列（等待客户端结束对局），
+    // 因此一旦本批次收到 WIN 消息即按决斗结束处理。
+    if (status === OcgProcessResult.WAITING && this.meta.winner) {
+      status = OcgProcessResult.END
+    }
     if (status === OcgProcessResult.END) {
       this.ended = true
     } else if (status === OcgProcessResult.WAITING) {
