@@ -3,7 +3,8 @@
 import type { OcgCoreSync, OcgDuelHandle, OcgMessage, OcgProcessResult, OcgResponse, OcgCardData } from 'ocgcore-wasm'
 import { OcgCoreInternal, OcgLocation, OcgPosition } from 'ocgcore-wasm'
 import { toOcgCardData, type EngineCard } from '../../cards/binary'
-import type { DuelSeed } from './seed'
+import { CardType } from '../../cards/constants'
+import { createRng, shuffleWithRng, type DuelSeed } from './seed'
 
 export interface CardSource {
   get(code: number): EngineCard | undefined
@@ -33,8 +34,14 @@ export interface DuelInitConfig {
   seed: DuelSeed
   flags: bigint
   team: [TeamSetup, TeamSetup]
-  /** 每方牌堆：数组下标 0 为先攻方，1 为后攻方 */
+  /**
+   * 每方牌堆：数组下标 0 为先攻方，1 为后攻方。
+   * main 为「卡组顶 → 卡组底」的初始顺序；当 shuffleDecks 为 true（默认）时，
+   * 宿主会用由 seedInput 派生的确定性 PRNG 在开局前洗切主卡组与额外卡组。
+   */
   deck: [DeckSetup, DeckSetup]
+  /** 是否在开局前洗切牌堆（默认 true；设为 false 时严格按 deck.main 顺序注入，用于特定测试） */
+  shuffleDecks?: boolean
 }
 
 export type DiagnosticKind =
@@ -112,6 +119,19 @@ export class EngineHost {
     return data
   }
 
+  /** 通常怪兽 / 衍生物 / 纯 TOKEN 条目没有独立脚本属于正常情况（与 scripts/check-data.mjs 的判定一致） */
+  private isScriptOptional(name: string): boolean {
+    const m = /^c(\d+)\.lua$/.exec(name)
+    if (!m) return false
+    const card = this.cards.get(Number(m[1]))
+    if (!card) return false
+    const t = card.type
+    if (t & CardType.TOKEN) return true
+    if (!(t & CardType.MONSTER)) return false
+    const special = t & (CardType.SPIRIT | CardType.UNION | CardType.GEMINI | CardType.FLIP | CardType.TOON | CardType.PENDULUM | CardType.EFFECT)
+    return !special && (t & CardType.NORMAL) !== 0
+  }
+
   createSession(config: DuelInitConfig): EngineSession {
     const pendingDiagnostics: Diagnostic[] = []
     const [t0, t1] = config.team
@@ -146,8 +166,8 @@ export class EngineHost {
       },
       scriptReader: (name: string) => {
         const content = this.readScript(name)
-        if (content == null) {
-          pendingDiagnostics.push({ kind: 'missing-script', severity: 'error', message: `引擎请求了不存在的效果脚本：${name}` })
+        if (content == null && !isScriptOptional(name)) {
+          pendingDiagnostics.push({ kind: 'missing-script', severity: 'warn', message: `引擎请求了不存在的效果脚本：${name}` })
         }
         return content
       },
@@ -185,15 +205,24 @@ export class EngineHost {
         })
       }
       const deck = config.deck[team]
-      for (let i = deck.main.length - 1; i >= 0; i--) {
+      // 开局的卡组洗切由宿主完成：实测本版本 OCGCore 在 StartDuel 时不会自动洗切以 sequence=0 注入的牌堆
+      // （Startup 处理器会先清除 shuffle 检查标志）。使用由用户种子派生的确定性 PRNG 洗牌，保证可复现。
+      const mainOrder = config.shuffleDecks === false
+        ? [...deck.main]
+        : shuffleWithRng(deck.main, createRng(`${config.seedInput}:deck:${team}`))
+      const extraOrder = config.shuffleDecks === false
+        ? [...deck.extra]
+        : shuffleWithRng(deck.extra, createRng(`${config.seedInput}:extra:${team}`))
+      // sequence=0 将卡牌放到牌堆顶（list_main.back()），因此按「底 → 顶」逆序注入
+      for (let i = mainOrder.length - 1; i >= 0; i--) {
         this.core.duelNewCard(handle, {
-          team, duelist: 0, code: deck.main[i], controller: team,
+          team, duelist: 0, code: mainOrder[i], controller: team,
           location: OcgLocation.DECK, sequence: 0, position: OcgPosition.FACEDOWN_DEFENSE,
         })
       }
-      for (let i = deck.extra.length - 1; i >= 0; i--) {
+      for (let i = extraOrder.length - 1; i >= 0; i--) {
         this.core.duelNewCard(handle, {
-          team, duelist: 0, code: deck.extra[i], controller: team,
+          team, duelist: 0, code: extraOrder[i], controller: team,
           location: OcgLocation.EXTRA, sequence: 0, position: OcgPosition.FACEDOWN_DEFENSE,
         })
       }

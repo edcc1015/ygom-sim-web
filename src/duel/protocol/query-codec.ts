@@ -140,8 +140,7 @@ export function decodeCardQueryFrom(c: Cursor): DecodedCardQuery | null {
     if (c.avail < 2) break
     const size = c.u16()
     if (size === 0) {
-      // 空槽占位
-      if (c.avail >= 8) c.skip(8)
+      // 空槽占位：引擎只写入一个 u16 的 0（共 2 字节）
       return null
     }
     if (size < 4) break
