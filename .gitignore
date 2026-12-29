@@ -1,0 +1,17 @@
+node_modules/
+dist/
+dev-dist/
+*.log
+.DS_Store
+# 上游第三方数据（由 scripts/fetch-vendor.sh 按固定提交拉取，不纳入仓库）
+/downloads/
+/vendor/
+# 由 npm run data:build 生成的静态数据与脚本副本
+/public/data/
+/public/scripts/
+# 测试与构建产物
+/test-results/
+/playwright-report/
+/coverage/
+/tmp/
+*.tsbuildinfo
