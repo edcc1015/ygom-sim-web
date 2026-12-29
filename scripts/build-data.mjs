@@ -4,6 +4,7 @@
 // 用法: node scripts/build-data.mjs [--force-scripts]
 import { DatabaseSync } from 'node:sqlite'
 import { createHash } from 'node:crypto'
+import zlib from 'node:zlib'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -129,7 +130,20 @@ function buildI18n(lang, lookup, fallback) {
   fs.writeFileSync(P(`public/data/cards.i18n.${lang}.bin`), out)
   return out.length
 }
-const zhSize = buildI18n('zh-CN', (code) => zhTexts.get(code), (code) => babelTexts.get(code))
+// 异画/别名卡在 zh-CN 库中通常缺失：沿引擎 alias 链回溯到本体卡的简体中文文本
+const aliasOf = new Map(cards.map((c) => [c.code, c.alias]))
+function lookupZh(code) {
+  let cur = code
+  for (let depth = 0; depth < 6 && cur; depth++) {
+    const hit = zhTexts.get(cur)
+    if (hit && hit.name) return hit
+    const next = aliasOf.get(cur) ?? 0
+    if (!next || next === cur || !aliasOf.has(next)) break
+    cur = next
+  }
+  return undefined
+}
+const zhSize = buildI18n('zh-CN', lookupZh, (code) => babelTexts.get(code))
 const enSize = buildI18n('en-US', (code) => babelTexts.get(code), null)
 
 // ---------- 4. strings.conf ----------
@@ -140,8 +154,9 @@ function parseStrings(file) {
     const m = line.match(/^!(\w+)\s+(\S+)\s+(.*)$/)
     if (!m) continue
     const [, kind, key, value] = m
-    if (kind === 'system' || kind === 'victory') res[kind][parseInt(key, 10)] = value.trim()
-    else if (kind === 'setname' || kind === 'counter') res[kind][String(parseInt(key, 10))] = value.trim()
+    if (kind === 'system' || kind === 'victory') res[kind][Number(key)] = value.trim()
+    else if (kind === 'setname') res[kind][String(Number(key))] = value.split(/\t| {2,}/)[0].trim()
+    else if (kind === 'counter') res[kind][String(Number(key))] = value.split(/\t| {2,}/)[0].trim()
     else res.others[kind] ??= {}, res.others[kind][key] = value.trim()
   }
   return res
@@ -173,41 +188,56 @@ for (const f of fs.readdirSync(P('downloads')).filter((f) => f.endsWith('.lflist
 }
 fs.writeFileSync(P('public/data/lflists.json'), JSON.stringify(lflists))
 
-// ---------- 6. 脚本副本 ----------
+// ---------- 6. 脚本包 scripts.pack(.gz) ----------
+// 所有根目录基础脚本 + official/ + pre-release/ 的 c*.lua 打包为单一二进制，
+// Worker 只需一次请求（gzip 后约 5MB）即可在内存中同步读取任意脚本，避免运行时缺失脚本。
 const srcScripts = P('vendor/CardScripts')
-function copyScripts() {
-  fs.mkdirSync(path.join(outScripts, 'official'), { recursive: true })
-  fs.mkdirSync(path.join(outScripts, 'pre-release'), { recursive: true })
-  let n = 0
-  for (const f of fs.readdirSync(srcScripts)) {
-    if (f.endsWith('.lua')) {
-      fs.copyFileSync(path.join(srcScripts, f), path.join(outScripts, f))
-      n++
+function buildScriptsPack() {
+  const byName = new Map()
+  const add = (name, origin, file) => {
+    // official 优先于 pre-release
+    if (byName.has(name) && byName.get(name).origin === 'official') return
+    byName.set(name, { name, origin, data: fs.readFileSync(file) })
+  }
+  for (const f of fs.readdirSync(srcScripts).sort()) {
+    if (f.endsWith('.lua')) add(f, 'root', path.join(srcScripts, f))
+  }
+  for (const sub of ['pre-release', 'official']) {
+    const dir = path.join(srcScripts, sub)
+    for (const f of fs.readdirSync(dir).sort()) {
+      if (/^c\d+\.lua$/.test(f)) add(f, sub, path.join(dir, f))
     }
   }
-  for (const sub of ['official', 'pre-release']) {
-    const src = path.join(srcScripts, sub)
-    const dst = path.join(outScripts, sub)
-    for (const f of fs.readdirSync(src)) {
-      if (!/^c\d+\.lua$/.test(f)) continue
-      fs.copyFileSync(path.join(src, f), path.join(dst, f))
-      n++
-    }
+  const entries = [...byName.values()].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+  const headerSize = 16
+  const enc = entries.map((e) => ({ ...e, nb: Buffer.from(e.name, 'utf-8'), ob: Buffer.from(e.origin, 'ascii') }))
+  const tableSize = enc.reduce((n, e) => n + 2 + e.nb.length + 2 + e.ob.length + 8, 0)
+  let dataSize = 0
+  for (const e of enc) dataSize += e.data.length
+  const out = Buffer.alloc(headerSize + tableSize + dataSize)
+  out.write('OCGS', 0, 'ascii')
+  out.writeUInt32LE(1, 4)
+  out.writeUInt32LE(enc.length, 8)
+  out.writeUInt32LE(0, 12)
+  let tp = headerSize
+  let dp = headerSize + tableSize
+  for (const e of enc) {
+    out.writeUInt16LE(e.nb.length, tp); tp += 2
+    e.nb.copy(out, tp); tp += e.nb.length
+    out.writeUInt16LE(e.ob.length, tp); tp += 2
+    e.ob.copy(out, tp); tp += e.ob.length
+    out.writeUInt32LE(dp, tp); tp += 4
+    out.writeUInt32LE(e.data.length, tp); tp += 4
+    e.data.copy(out, dp); dp += e.data.length
   }
-  return n
+  return { buf: out, count: enc.length }
 }
-let scriptCount
-const marker = P('public/scripts/.built')
-const prevVersion = fs.existsSync(marker) ? fs.readFileSync(marker, 'utf-8') : ''
-const wantVersion = JSON.stringify({ s: SOURCES.CardScripts.commit, l: SOURCES['mycard/ygopro-database'].commit })
-if (forceScripts || prevVersion !== wantVersion || !fs.existsSync(outScripts)) {
-  fs.rmSync(outScripts, { recursive: true, force: true })
-  fs.mkdirSync(outScripts, { recursive: true })
-  scriptCount = copyScripts()
-  fs.writeFileSync(marker, wantVersion)
-} else {
-  scriptCount = fs.readdirSync(path.join(outScripts, 'official')).length + fs.readdirSync(path.join(outScripts, 'pre-release')).length
-}
+const pack = buildScriptsPack()
+fs.writeFileSync(P('public/data/scripts.pack'), pack.buf)
+const gz = zlib.gzipSync(pack.buf, { level: 9 })
+fs.writeFileSync(P('public/data/scripts.pack.gz'), gz)
+const scriptCount = pack.count
+fs.rmSync(outScripts, { recursive: true, force: true })
 
 // ---------- 7. version.json ----------
 const hashes = {}
@@ -215,7 +245,6 @@ for (const f of fs.readdirSync(outData).sort()) {
   if (f === 'version.json') continue
   hashes[`data/${f}`] = sha256(fs.readFileSync(path.join(outData, f)))
 }
-hashes['scripts/.built'] = sha256(Buffer.from(wantVersion))
 const version = {
   dataVersion: `d${sha256(Buffer.from(JSON.stringify({ ...SOURCES, hashes }))).slice(0, 12)}`,
   builtAt: new Date().toISOString(),
@@ -223,11 +252,11 @@ const version = {
   sources: SOURCES,
   counts: {
     cards: cards.length,
-    zhCards: cards.filter((c) => zhTexts.has(c.code)).length,
+    zhCards: cards.filter((c) => Boolean(lookupZh(c.code))).length,
     scripts: scriptCount,
     lflists: lflists.length,
   },
-  sizes: { zhI18n: zhSize, enI18n: enSize, engineBin: engineBuf.length },
+  sizes: { zhI18n: zhSize, enI18n: enSize, engineBin: engineBuf.length, scriptsPack: pack.buf.length, scriptsPackGz: gz.length },
   hashes,
 }
 fs.writeFileSync(P('public/data/version.json'), JSON.stringify(version, null, 2))

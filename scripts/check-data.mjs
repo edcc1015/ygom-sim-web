@@ -8,6 +8,7 @@
 // 输出: docs/DATA_COVERAGE.md 与 reports/data-check.json
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
+import zlib from 'node:zlib'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import createCore from 'ocgcore-wasm'
@@ -42,23 +43,40 @@ for (let i = 0; i < count; i++) {
   })
 }
 
-// ---------- 脚本清单 ----------
-const scriptRoot = P('public/scripts')
-const scriptDirs = ['official', 'pre-release']
-const scriptIds = new Map() // id -> dir
+// ---------- 脚本清单（直接读取即将分发的 scripts.pack，校验的是实际产物） ----------
+const packBuf = zlib.gunzipSync(fs.readFileSync(P('public/data/scripts.pack.gz')))
+if (packBuf.toString('ascii', 0, 4) !== 'OCGS') throw new Error('scripts.pack 文件头无效')
+const packCount = packBuf.readUInt32LE(8)
+const packScripts = new Map()
+const scriptIds = new Map()
 const scriptFiles = []
-for (const dir of scriptDirs) {
-  const abs = path.join(scriptRoot, dir)
-  for (const f of fs.readdirSync(abs)) {
-    const m = /^c(\d+)\.lua$/.exec(f)
-    if (!m) { scriptFiles.push({ dir, file: f, valid: false }); continue }
-    const id = Number(m[1])
-    if (!scriptIds.has(id)) scriptIds.set(id, dir)
-    scriptFiles.push({ dir, file: f, id, valid: id > 0 && id < 0x10000000 })
+const rootLuaFiles = []
+{
+  let tp = 16
+  const table = []
+  for (let i = 0; i < packCount; i++) {
+    const nl = packBuf.readUInt16LE(tp); tp += 2
+    const name = packBuf.toString('utf-8', tp, tp + nl); tp += nl
+    const ol = packBuf.readUInt16LE(tp); tp += 2
+    const origin = packBuf.toString('ascii', tp, tp + ol); tp += ol
+    const off = packBuf.readUInt32LE(tp); tp += 4
+    const len = packBuf.readUInt32LE(tp); tp += 4
+    table.push({ name, origin, off, len })
+  }
+  for (const e of table) {
+    packScripts.set(e.name, packBuf.subarray(e.off, e.off + e.len))
+    const m = /^c(\d+)\.lua$/.exec(e.name)
+    if (m) {
+      const id = Number(m[1])
+      if (!scriptIds.has(id)) scriptIds.set(id, e.origin)
+      scriptFiles.push({ dir: e.origin, file: e.name, id, valid: id > 0 && id < 0x10000000 })
+    } else if (e.origin === 'root') {
+      rootLuaFiles.push(e.name)
+    } else {
+      scriptFiles.push({ dir: e.origin, file: e.name, valid: false })
+    }
   }
 }
-const rootLuaFiles = fs.readdirSync(scriptRoot).filter((f) => f.endsWith('.lua'))
-
 // 与 ygopro-core interpreter::register_card 的脚本选择规则一致：
 // 仅当 alias 与 code 的差值小于 10 时，引擎使用 alias 的脚本，否则使用自身脚本。
 function effectiveScriptCode(card) {
@@ -132,15 +150,13 @@ const handle = lib.createDuel({
     }
   },
   scriptReader: (name) => {
-    for (const p of [path.join(scriptRoot, 'official', name), path.join(scriptRoot, 'pre-release', name), path.join(scriptRoot, name)]) {
-      if (fs.existsSync(p)) return fs.readFileSync(p, 'utf-8')
-    }
-    return null
+    const b = packScripts.get(name)
+    return b ? b.toString('utf-8') : null
   },
   errorHandler: (type, text) => logs.push(`${type}:${text}`),
 })
 for (const f of ['constant.lua', 'utility.lua']) {
-  lib.loadScript(handle, f, fs.readFileSync(path.join(scriptRoot, f), 'utf-8'))
+  lib.loadScript(handle, f, packScripts.get(f).toString('utf-8'))
 }
 let idx = 0
 for (const card of [...cards.values()].sort((a, b) => a.code - b.code)) {

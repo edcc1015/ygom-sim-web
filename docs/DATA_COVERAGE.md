@@ -1,6 +1,6 @@
 # 卡牌数据覆盖率报告
 
-> 本报告由 `npm run data:check` 自动生成于 2026-12-29T09:24:15.845Z，请勿手工编辑。
+> 本报告由 `npm run data:check` 自动生成于 2026-12-29T09:28:31.211Z，请勿手工编辑。
 
 ## 版本基线
 
@@ -12,7 +12,7 @@
 | 中文文本 | mycard/ygopro-database zh-CN @ `5ee2250ef1` | 见仓库说明 |
 | 禁限卡表 | ProjectIgnis/LFLists @ `336ec7e282` | 见仓库说明 |
 
-数据版本标识：`d314198161ff6`
+数据版本标识：`df329acedad41`
 
 ## 统计结果
 
