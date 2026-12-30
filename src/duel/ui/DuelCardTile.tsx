@@ -1,5 +1,6 @@
 import { useLongPress } from '../../hooks/useLongPress'
 import type { CardDatabase } from '../../cards/card-db'
+import { CardType, isMonster } from '../../cards/constants'
 import { CardFace } from '../../components/CardFace'
 import type { CardInstance } from '../state/types'
 
@@ -16,8 +17,36 @@ export interface DuelCardTileProps {
   ctrlMark?: string
   infoMark?: string
   className?: string
+  /** 场上怪兽：在卡图上叠加等级/阶级/连接值徽标与攻击力/守备力（占位卡面已自带文字层，无需重复） */
+  showStats?: boolean
   onTap: () => void
   onLongPress: () => void
+}
+
+// 五角星（与卡牌上的等级图标一致的黄星；圆心 8,8.3 外接半径 4.6）
+const STAR_PATH = 'M8 3.7 L9.146 6.722 L12.375 6.879 L9.854 8.903 L10.704 12.021 L8 10.25 L5.296 12.021 L6.146 8.903 L3.625 6.879 L6.854 6.722 Z'
+const LINK_HEX = '8,1.2 13.9,4.6 13.9,11.4 8,14.8 2.1,11.4 2.1,4.6'
+
+/** 等级 / 阶级图标：橙红（等级）或黑金（阶级）的圆球 + 黄色五角星，与卡牌上的等级图标同款 */
+function StarOrb(props: { dark?: boolean }) {
+  return (
+    <svg className="lv-orb" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+      <circle cx="8" cy="8" r="7.4" fill={props.dark ? '#0b1020' : '#a8320a'} />
+      <circle cx="8" cy="8" r="5.9" fill={props.dark ? '#1e2740' : '#f97316'} />
+      <ellipse cx="5.6" cy="5" rx="2.2" ry="1.2" fill="rgba(255,255,255,0.34)" />
+      <path d={STAR_PATH} fill={props.dark ? '#fde047' : '#fef08a'} stroke={props.dark ? '#713f12' : '#7c2d12'} strokeWidth="0.45" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+/** 连接值图标：蓝色六边形内显示连接值数字 */
+function LinkHex(props: { value: number }) {
+  return (
+    <svg className="lv-orb" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+      <polygon points={LINK_HEX} fill="#1d4ed8" stroke="#93c5fd" strokeWidth="1.2" strokeLinejoin="round" />
+      <text x="8" y="11.4" textAnchor="middle" fontSize="8.4" fontWeight="800" fill="#fff">{props.value}</text>
+    </svg>
+  )
 }
 
 /** 可点按 / 长按的场上或手牌卡牌 */
@@ -25,6 +54,23 @@ export function DuelCardTile(props: DuelCardTileProps) {
   const { instance, onTap, onLongPress } = props
   const handlers = useLongPress(onLongPress, onTap)
   const countersTotal = instance.counters ? Object.values(instance.counters).reduce((a, b) => a + b, 0) : 0
+  const card = props.db.get(instance.code)
+  const type = instance.type || card?.type || 0
+  const monster = isMonster(type)
+  const isLink = (type & CardType.LINK) !== 0
+  const isXyz = (type & CardType.XYZ) !== 0
+  const showStats = Boolean(props.showStats) && !props.faceDown && monster
+  const lv = isLink
+    ? (instance.linkRating || instance.level || card?.level || 0)
+    : isXyz
+      ? (instance.rank || instance.level || card?.level || 0)
+      : (instance.level || card?.level || 0)
+  const lvKind = isLink ? 'link' : isXyz ? 'rank' : 'level'
+  const lvTitle = isLink ? `连接值 ${lv}` : isXyz ? `阶级 ${lv}` : `等级 ${lv}`
+  const atk = instance.attack
+  const def = instance.defense
+  const atkMod = atk !== instance.baseAttack
+  const defMod = def !== instance.baseDefense
   return (
     <CardFace
       db={props.db}
@@ -42,8 +88,27 @@ export function DuelCardTile(props: DuelCardTileProps) {
       ctrlMark={props.ctrlMark}
       infoMark={props.infoMark}
       className={props.className}
+      fieldStats={showStats}
       handlers={handlers as unknown as Record<string, unknown>}
-    />
+    >
+      {showStats ? (
+        <div className="gc-field-overlay">
+          <span className={`gc-field-lv ${lvKind}`} data-testid="field-level" title={lvTitle} aria-label={lvTitle}>
+            {isLink ? <LinkHex value={lv} /> : <><StarOrb dark={isXyz} /><b>{lv}</b></>}
+          </span>
+          <div className="gc-field-stats" data-testid="field-atk-def">
+            <span className={`fs atk ${atkMod ? 'mod' : ''}`} title={`攻击力 ${atk}`}>
+              <i>攻</i>{atk}
+            </span>
+            {!isLink && (
+              <span className={`fs def ${defMod ? 'mod' : ''}`} title={`守备力 ${def}`}>
+                <i>守</i>{def}
+              </span>
+            )}
+          </div>
+        </div>
+      ) : null}
+    </CardFace>
   )
 }
 

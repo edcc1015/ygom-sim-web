@@ -1,6 +1,6 @@
 // 卡面渲染：存在本地卡图（public/cards/<id>.webp，中文卡图）时显示真实卡面并保留状态叠加层；
 // 否则以卡牌类型/属性/名称生成通用占位卡面。
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { CardDatabase } from '../cards/card-db'
 import { markCardImageLoaded, resolveCardImageUrl, shouldRequestCardImage } from '../cards/card-images'
 import { ATTRIBUTE_LIST, CardType, cardTypeLabel, isMonster, isSpell, isTrap } from '../cards/constants'
@@ -30,6 +30,9 @@ export interface CardFaceProps {
   /** 指针事件等（由父组件提供交互） */
   handlers?: Record<string, unknown>
   ariaLabel?: string
+  /** 场上有卡图时的附加叠加层（等级/攻守等），同时为角标让出位置 */
+  fieldStats?: boolean
+  children?: ReactNode
 }
 
 export function frameClassFor(type: number, faceDown: boolean): string {
@@ -79,6 +82,7 @@ export function CardFace(props: CardFaceProps) {
   const cls = [
     'gcard', frameClassFor(type, faceDown),
     showImg ? 'has-img' : '',
+    props.fieldStats ? 'field-stats' : '',
     selectable ? 'selectable' : '', activatable ? 'activatable' : '', selected ? 'selected' : '',
     dim ? 'dim' : '', targetable ? 'targetable' : '',
     (props.position !== undefined && (props.position & 0x3) === 0 && !faceDown && monster) ? 'defense' : '',
@@ -132,6 +136,7 @@ export function CardFace(props: CardFaceProps) {
       {props.mats ? <span className="gc-badge mats">素{props.mats}</span> : null}
       {props.ctrlMark ? <span className="gc-badge ctrl">{props.ctrlMark}</span> : null}
       {props.infoMark ? <span className="gc-badge info">{props.infoMark}</span> : null}
+      {props.children}
     </div>
   )
 }

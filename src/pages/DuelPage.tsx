@@ -246,15 +246,25 @@ export function DuelPage() {
     return s
   }, [prompt, sel])
 
-  // 当前闲置提示下可直接特殊召唤的卡牌（用于在额外卡组/区域查看器中标记「可特召」并高亮额外卡组按钮）
-  const idleSpecialKeys = useMemo(() => {
-    const s = new Set<string>()
-    if (prompt?.kind !== 'idle') return s
-    for (const r of prompt.specialSummons) {
-      if (r.overlaySequence) continue
-      s.add(r.location === OcgLocation.FZONE ? `${r.controller}:${0x100}:0` : `${r.controller}:${r.location}:${r.sequence}`)
+  // 当前闲置提示下在非场地区域（额外卡组/墓地/除外区/卡组）可直接操作的卡牌：key → 徽标文案
+  // （用于区域查看器行内的金色标记，以及高亮对应区域按钮——例如墓地中可发动的卡、额外卡组可特召的怪兽）
+  const idleZoneActions = useMemo(() => {
+    const m = new Map<string, string>()
+    if (prompt?.kind !== 'idle') return m
+    const put = (r: CardRef, label: string) => {
+      if (r.overlaySequence) return
+      if (r.location === OcgLocation.HAND || r.location === OcgLocation.MZONE || r.location === OcgLocation.SZONE) return
+      const k = r.location === OcgLocation.FZONE ? `${r.controller}:${0x100}:0` : `${r.controller}:${r.location}:${r.sequence}`
+      // 后写入者优先级更高：可变更 < 可盖放 < 可召唤 < 可特召 < 可发动
+      m.set(k, label)
     }
-    return s
+    for (const r of prompt.posChanges) put(r, '可变更')
+    for (const r of prompt.monsterSets) put(r, '可盖放')
+    for (const r of prompt.spellSets) put(r, '可盖放')
+    for (const r of prompt.summons) put(r, '可召唤')
+    for (const r of prompt.specialSummons) put(r, '可特召')
+    for (const r of prompt.activates) put(r, '可发动')
+    return m
   }, [prompt])
 
   // ---------------- 交互处理 ----------------
@@ -395,6 +405,7 @@ export function DuelPage() {
     return (
       <DuelCardTile
         db={db} instance={inst} faceDown={faceDown}
+        showStats
         selectable={m.selectable} activatable={m.activatable} selected={m.selected}
         chain={chainOf(inst)}
         ctrlMark={inst.owner !== inst.controller ? '转' : undefined}
@@ -519,13 +530,33 @@ export function DuelPage() {
   const zoneChips = (seat: Seat) => {
     const p = snapshot.players[seat]
     const open = (kind: ZoneKind) => setZoneView({ seat, kind })
-    const canExtraSummon = Boolean(!ended && prompt?.kind === 'idle' && prompt.player === seat && prompt.specialSummons.some((r) => r.location === OcgLocation.EXTRA))
+    const zoneHasAction = (loc: number) => {
+      if (ended || prompt?.kind !== 'idle') return false
+      for (const k of idleZoneActions.keys()) {
+        const [c, l] = k.split(':')
+        if (Number(c) === seat && Number(l) === loc) return true
+      }
+      return false
+    }
+    const chip = (kind: ZoneKind, label: string, count: number, loc: number, name: string) => {
+      const active = zoneHasAction(loc)
+      return (
+        <button
+          className={`zone-chip ${active ? 'has-action' : ''}`}
+          onClick={() => open(kind)}
+          aria-label={name}
+          title={active ? `${name}中有可操作的卡牌，点击查看` : name}
+        >
+          {label}<b>{count}</b>{active ? <i className="zone-dot" aria-hidden="true" /> : null}
+        </button>
+      )
+    }
     return (
       <>
-        <button className="zone-chip" onClick={() => open('grave')} aria-label="墓地">墓<b>{p.grave.length}</b></button>
-        <button className="zone-chip" onClick={() => open('banished')} aria-label="除外区">除<b>{p.banished.length}</b></button>
-        <button className={`zone-chip ${canExtraSummon ? 'has-action' : ''}`} onClick={() => open('extra')} aria-label="额外卡组" title={canExtraSummon ? '额外卡组有可特殊召唤的怪兽，点击查看' : '额外卡组'}>额<b>{p.extra.length}</b>{canExtraSummon ? <i className="zone-dot" aria-hidden="true" /> : null}</button>
-        <button className="zone-chip" onClick={() => open('deck')} aria-label="主卡组">卡<b>{p.deckCount}</b></button>
+        {chip('grave', '墓', p.grave.length, OcgLocation.GRAVE, '墓地')}
+        {chip('banished', '除', p.banished.length, OcgLocation.REMOVED, '除外区')}
+        {chip('extra', '额', p.extra.length, OcgLocation.EXTRA, '额外卡组')}
+        {chip('deck', '卡', p.deckCount, OcgLocation.DECK, '主卡组')}
         <button className="zone-chip" onClick={() => open('deck')} aria-label="手牌数" style={{ display: 'none' }}>手<b>{p.hand.length}</b></button>
       </>
     )
@@ -555,7 +586,15 @@ export function DuelPage() {
       case 'idle': {
         const spNames = [...new Set(prompt.specialSummons.map((r) => db.name(r.code)))]
         const spHint = spNames.length ? `可特殊召唤：${spNames.slice(0, 3).map((n) => `「${n}」`).join('、')}${spNames.length > 3 ? ` 等 ${spNames.length} 只` : ''}` : ''
-        return { main: `${who}行动：点击卡牌操作，或选择下方按钮`, hint: hint || spHint }
+        // 墓地 / 除外区可发动的效果（点击区域按钮查看并点选卡牌发动）
+        const offActs = prompt.activates.filter((r) => r.location === OcgLocation.GRAVE || r.location === OcgLocation.REMOVED)
+        const offNames = [...new Set(offActs.map((r) => db.name(r.code)))]
+        const offHint = offNames.length ? `墓地/除外可发动：${offNames.slice(0, 3).map((n) => `「${n}」`).join('、')}${offNames.length > 3 ? ` 等 ${offNames.length} 张` : ''}` : ''
+        const extraAct = prompt.activates.filter((r) => r.location === OcgLocation.EXTRA || r.location === OcgLocation.DECK)
+        const extraNames = [...new Set(extraAct.map((r) => db.name(r.code)))]
+        const extraHint = extraNames.length ? `额外卡组/卡组可发动：${extraNames.slice(0, 3).map((n) => `「${n}」`).join('、')}${extraNames.length > 3 ? ` 等 ${extraNames.length} 张` : ''}` : ''
+        const idleHint = [spHint, offHint, extraHint].filter(Boolean).join(' · ')
+        return { main: `${who}行动：点击卡牌操作，或选择下方按钮`, hint: hint || idleHint }
       }
       case 'battle':
         return { main: `${who}战斗阶段行动：点击怪兽攻击或发动效果`, hint }
@@ -1180,7 +1219,7 @@ export function DuelPage() {
         db={db} open={Boolean(zoneView)} seat={zoneView?.seat ?? mySeat} kind={zoneView?.kind ?? null}
         seatLabel={seatLabel} revealDecks={config.revealDecks}
         selectableCodes={selectableKeys} selectedKeys={selectedInstKeys}
-        actionableKeys={idleSpecialKeys} actionableLabel="可特召"
+        actionableKeys={idleZoneActions}
         onTapCard={(inst, kind) => {
           if (prompt && prompt.kind === 'card' && prompt.min === 1 && prompt.max === 1) {
             // 单选提示：若点击的是候选项则直接提交并关闭查看器

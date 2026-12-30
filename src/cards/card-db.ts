@@ -1,5 +1,6 @@
 // 卡牌元数据库：引擎数值（engine.bin）+ 中英文文本（i18n）+ strings.conf 系统字符串 + 检索。
 import { I18nBlob, type CardText, type EngineCard } from './binary'
+import { alignZhEffectStrings, type EffectStringAlignment } from './string-align'
 import {
   ATTRIBUTE_LIST, CardType, STANDARD_RACES, cardTypeLabel, isExtraDeckMonster, isMonster, isSpell, isTrap,
 } from './constants'
@@ -85,6 +86,7 @@ export class CardDatabase {
   readonly stringsEn: StringsData
   private lowerTextCache: { zh: string[]; en: string[] } | null = null
   private nameCacheZh = new Map<number, string>()
+  private alignCache = new Map<number, EffectStringAlignment>()
 
   constructor(input: CardDatabaseInput) {
     this.cards = input.cards
@@ -147,6 +149,38 @@ export class CardDatabase {
     return c ? cardTypeLabel(c.type) : ''
   }
 
+  /**
+   * 卡牌专属效果简述（引擎 description 低位编号，对应 texts.str{index+1}）。
+   * 中文译文可能落后于脚本（整组下标偏移），因此中文优先走对齐结果（见 string-align.ts），
+   * 中文表不可靠时回退英文，绝不把偏移的条目张冠李戴。
+   */
+  effectString(code: number, index: number, lang: Lang = 'zh-CN'): string {
+    const idx = this.recordIndex(code)
+    if (idx < 0 || index < 0) return ''
+    const zh = this.i18nZh?.get(idx)?.strings ?? []
+    const en = this.i18nEn?.get(idx)?.strings ?? []
+    if (lang === 'zh-CN') {
+      let al = this.alignCache.get(code)
+      if (!al) {
+        al = alignZhEffectStrings(zh, en)
+        this.alignCache.set(code, al)
+      }
+      if (al.mode === 'positional') return zh[index] || en[index] || ''
+      if (al.mode === 'remap') {
+        for (const k of Object.keys(al.zhToEn)) {
+          if (al.zhToEn[Number(k)] === index) {
+            const s = zh[Number(k)]
+            if (s) return s
+            break
+          }
+        }
+        return en[index] || ''
+      }
+      return en[index] || zh[index] || ''
+    }
+    return en[index] || zh[index] || ''
+  }
+
   /** 解析引擎消息中的 description（64 位）：高位为卡牌专属文本编号，否则为系统字符串编号 */
   describeNumber(description: bigint, lang: Lang = 'zh-CN'): string {
     if (description === 0n) return ''
@@ -155,9 +189,13 @@ export class CardDatabase {
     const primary: Lang = lang
     const secondary: Lang = lang === 'zh-CN' ? 'en-US' : 'zh-CN'
     if (cardCode !== 0) {
-      const t1 = this.text(cardCode, primary)
-      const s = t1?.strings?.[index]
+      const s = this.effectString(cardCode, index, primary)
       if (s) return s
+      // 主语言在对应编号无文本时尝试原文（英文优先），最后再退回另一语言同编号
+      if (primary === 'zh-CN') {
+        const raw = this.effectString(cardCode, index, 'en-US')
+        if (raw) return raw
+      }
       const t2 = this.text(cardCode, secondary)
       return t2?.strings?.[index] ?? ''
     }

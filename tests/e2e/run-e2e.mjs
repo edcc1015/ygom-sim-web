@@ -363,6 +363,12 @@ async function scenarioA(browser) {
     await hl.click()
     await page.locator('.duel-cell .gcard', { hasText: '岩石巨兵' }).first().waitFor({ timeout: 6000 })
     await waitIdlePrompt(page)
+    // 场上怪兽叠加层：等级图标 + 攻击力/守备力
+    const lvText = (await page.locator('.duel-cell .gcard.field-stats [data-testid="field-level"]').first().innerText()).trim()
+    assert(/^\d+$/.test(lvText) && Number(lvText) > 0, `场上怪兽应显示等级数字：${lvText}`)
+    const statText = (await page.locator('.duel-cell .gcard.field-stats [data-testid="field-atk-def"]').first().innerText()).replace(/\s+/g, '')
+    assert(statText.includes('1300') && statText.includes('2000'), `场上怪兽应显示攻击力/守备力：${statText}`)
+    assert((await page.locator('.duel-cell .gcard.field-stats .gc-field-overlay .lv-orb svg, .duel-cell .gcard.field-stats .lv-orb').count()) >= 1, '等级徽标应包含等级图标')
     const log = await openLogText(page)
     assert(log.includes('通常召唤') || log.includes('召唤了'), '日志中没有召唤记录')
     return '岩石巨兵已放置在我方怪兽区'
@@ -922,6 +928,135 @@ async function scenarioF(browser) {
   await ctx.close()
 }
 
+// ============================ 场景 G：墓地发动效果 + 场上等级/攻守叠加层 ============================
+async function scenarioG(browser) {
+  console.log('\n[场景 G] 墓地中的卡发动效果（愚蠢的埋葬 → 成长的鳞茎）→ 场上等级图标与攻/守显示')
+  const { ctx, page } = await newPage(browser, { width: 390, height: 844 })
+  await page.goto(baseUrl + '/#/decks', { waitUntil: 'domcontentloaded' })
+  await step('导入含成长的鳞茎的卡组并进入练习设置（起手：愚蠢的埋葬 + 岩石巨兵）', async () => {
+    await page.locator('[data-testid="import-ydk-btn"]').waitFor({ timeout: 12000 })
+    await page.waitForTimeout(400)
+    await page.locator('[data-testid="import-ydk-btn"]').click()
+    const main = Array.from({ length: 5 }, () => [67441435, 13039848, 89631139, 43096270, 69140098, 69247929, 13039848, 89631139]).flat()
+    const lines = ['#created by e2e', '#main', ...main, '#extra', '!side']
+    await page.locator('[data-testid="import-textarea"]').fill(lines.join('\n'))
+    await page.waitForTimeout(300)
+    await page.locator('[data-testid="import-confirm-btn"]').click()
+    await page.locator('[data-testid="tab-search"]').waitFor({ timeout: 8000 })
+    await page.waitForTimeout(500)
+    // 卡组编辑器菜单 → 以此卡组开始练习
+    await page.locator('[data-testid="menu-btn"]').click()
+    await page.locator('[data-testid="menu-to-practice"]').click()
+    await page.getByText('＋ 选择卡牌').first().waitFor({ timeout: 12000 })
+    await page.waitForTimeout(500)
+    const handRow = page.locator('.row.between', { hasText: '初始手牌张数' })
+    for (let i = 0; i < 3; i++) { await handRow.locator('.stepper button').first().click(); await page.waitForTimeout(80) }
+    await addCustomCards(page, [81439173, 13039848])
+    await page.locator('.page-footer .btn.primary').click()
+    await page.locator('.duel-page').waitFor({ timeout: 40000 })
+    await page.locator('.duel-hand-card').first().waitFor({ timeout: 15000 })
+    await waitIdlePrompt(page)
+    assert((await page.locator('.duel-hand-card').count()) === 2, '起手应为 2 张')
+  })
+  await step('通常召唤岩石巨兵：场上显示等级徽标（等级图标 + 数字）与攻击力/守备力', async () => {
+    await page.locator('.duel-hand-card .gcard', { hasText: '岩石巨兵' }).first().click()
+    await clickAction(page, '通常召唤 岩石巨兵')
+    await page.locator('.duel-cell.highlight').first().waitFor({ timeout: 5000 })
+    await page.locator('.duel-cell.highlight').first().click()
+    await page.locator('.duel-cell .gcard', { hasText: '岩石巨兵' }).first().waitFor({ timeout: 6000 })
+    await waitIdlePrompt(page)
+    const gcard = page.locator('.duel-cell .gcard.field-stats', { hasText: '岩石巨兵' }).first()
+    await gcard.locator('[data-testid="field-level"]').waitFor({ timeout: 4000 })
+    const lvText = (await gcard.locator('[data-testid="field-level"]').innerText()).trim()
+    assert(lvText === '3', `岩石巨兵应为等级 3：${lvText}`)
+    assert((await gcard.locator('[data-testid="field-level"] svg.lv-orb').count()) === 1, '等级徽标应包含卡牌同款等级星球图标')
+    const stats = (await gcard.locator('[data-testid="field-atk-def"]').innerText()).replace(/\s+/g, '')
+    assert(stats.includes('攻1300') && stats.includes('守2000'), `攻守叠加层异常：${stats}`)
+    // 手牌不显示场上叠加层
+    assert((await page.locator('.duel-hand-card .gc-field-overlay').count()) === 0, '手牌不应显示场上攻守叠加层')
+    await page.waitForTimeout(300)
+    await shot(page, '25-field-stats-390x844')
+  })
+  await step('发动愚蠢的埋葬：把成长的鳞茎送去墓地 → 墓地按钮高亮、提示墓地可发动、查看器标记「可发动」', async () => {
+    await page.locator('.duel-hand-card .gcard', { hasText: '愚蠢的埋葬' }).first().click()
+    await clickActionAndPlace(page, '发动 愚蠢的埋葬')
+    await passOptionalChains(page)
+    const item = await waitPickItem(page, '成长的鳞茎', 6000)
+    await item.click()
+    await passOptionalChains(page)
+    await waitIdlePrompt(page)
+    // 提示区应提示墓地可发动
+    const promptBox = await page.locator('.duel-bottom .duel-prompt-box').innerText()
+    assert(promptBox.includes('墓地/除外可发动') && promptBox.includes('成长的鳞茎'), `提示区应显示墓地可发动：${promptBox.replace(/\n+/g, ' | ')}`)
+    // 墓地按钮高亮
+    const graveChip = page.locator('.duel-bottom .duel-player-bar .zone-chip.has-action', { hasText: '墓' })
+    assert((await graveChip.count()) === 1, '墓地按钮应高亮（墓地中有可发动的卡牌）')
+    // 打开墓地查看器：行内显示「可发动」金色徽标
+    await page.locator('.duel-bottom .duel-player-bar .zone-chip', { hasText: '墓' }).last().click()
+    await page.locator('.sheet').waitFor({ timeout: 3000 })
+    await page.waitForTimeout(250)
+    const row = page.locator('.sheet .result-row', { hasText: '成长的鳞茎' }).first()
+    await row.waitFor({ timeout: 3000 })
+    const badge = row.locator('[data-testid="zone-actionable-badge"]', { hasText: '可发动' })
+    assert((await badge.count()) === 1, '墓地查看器应在可发动的卡牌行显示「可发动」标记')
+    await shot(page, '25a-grave-viewer-actionable-390x844')
+  })
+  await step('从墓地查看器点选成长的鳞茎 → 操作面板「发动」→ 从墓地特殊召唤到场上', async () => {
+    await page.locator('.sheet button[aria-label="成长的鳞茎"]').first().click()
+    const actBtn = page.locator('.sheet .btn', { hasText: '发动 成长的鳞茎' }).first()
+    await actBtn.waitFor({ timeout: 4000 })
+    assert((await page.locator('.sheet').count()) === 1, '点选墓地卡牌后应只显示操作面板（查看器已关闭）')
+    const actText = await actBtn.innerText()
+    assert(actText.includes('特殊召唤') || actText.includes('发动'), `操作面板按钮异常：${actText}`)
+    await page.waitForTimeout(250)
+    await shot(page, '25b-grave-activate-action-390x844')
+    await actBtn.click()
+    // 后续：连锁确认 / 选择对象 / 放置区域 / 表示形式
+    const tried = new Set()
+    for (let i = 0; i < 28; i++) {
+      if (await page.locator('.duel-cell .gcard', { hasText: '成长的鳞茎' }).count()) break
+      const popup = page.locator('[data-testid="chain-popup"]')
+      if (await popup.count()) {
+        const decline = popup.locator('[data-testid="chain-decline-btn"]')
+        if (await decline.count()) { await decline.first().click(); await page.waitForTimeout(380); continue }
+      }
+      const panel = page.locator('.pick-panel')
+      const pick = async (text, key) => {
+        if (tried.has(key)) return false
+        const it = panel.locator('.pick-item', { hasText: text }).first()
+        if (!(await it.count())) return false
+        tried.add(key)
+        await it.click()
+        await page.waitForTimeout(420)
+        return true
+      }
+      if (await pick('成长的鳞茎', 'target')) continue
+      if (await pick('表侧攻击表示', 'pos')) continue
+      const confirmBtn = panel.locator('.btn.primary', { hasText: '确认选择' })
+      if (await confirmBtn.count() && await confirmBtn.first().isEnabled() && !tried.has('confirm')) { tried.add('confirm'); await confirmBtn.first().click(); await page.waitForTimeout(420); continue }
+      const done = panel.locator('.btn.primary', { hasText: '完成选择' })
+      if (await done.count() && await done.first().isEnabled() && !tried.has('done')) { tried.add('done'); await done.first().click(); await page.waitForTimeout(420); continue }
+      const hl = page.locator('.duel-cell.highlight').first()
+      if (await hl.count() && !tried.has('place')) { tried.add('place'); await hl.click(); await page.waitForTimeout(420); continue }
+      await page.waitForTimeout(320)
+    }
+    const fieldCard = page.locator('.duel-cell .gcard.field-stats', { hasText: '成长的鳞茎' }).first()
+    await fieldCard.waitFor({ timeout: 6000 })
+    await waitIdlePrompt(page)
+    const lvText = (await fieldCard.locator('[data-testid="field-level"]').innerText()).trim()
+    assert(lvText === '1', `成长的鳞茎应为等级 1：${lvText}`)
+    const stats = (await fieldCard.locator('[data-testid="field-atk-def"]').innerText()).replace(/\s+/g, '')
+    assert(stats.includes('攻100') && stats.includes('守100'), `成长的鳞茎攻守应为 100/100：${stats}`)
+    const log = await openLogText(page)
+    assert(log.includes('成长的鳞茎') && (log.includes('特殊召唤') || log.includes('墓地')), '日志应记录从墓地特殊召唤成长的鳞茎')
+    await page.waitForTimeout(300)
+    await shot(page, '25c-grave-summoned-390x844')
+    assert(page.__errors.length === 0, `脚本错误：${page.__errors.join(' | ')}`)
+    return '成长的鳞茎从墓地发动并特殊召唤成功；场上显示等级图标与攻/守'
+  })
+  await ctx.close()
+}
+
 // ============================ 主入口 ============================
 let preview = null
 let browser = null
@@ -932,7 +1067,7 @@ try {
   console.log('使用浏览器：', exe ?? '（Playwright 默认）')
   browser = await chromium.launch({ executablePath: exe, args: ['--no-sandbox', '--disable-dev-shm-usage', '--autoplay-policy=no-user-gesture-required'] })
   console.log('测试地址：', baseUrl)
-  for (const sc of [scenarioA, scenarioB, scenarioC, scenarioD, scenarioE, scenarioF]) {
+  for (const sc of [scenarioA, scenarioB, scenarioC, scenarioD, scenarioE, scenarioF, scenarioG]) {
     try {
       await sc(browser)
     } catch (e) {

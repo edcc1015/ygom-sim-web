@@ -329,6 +329,41 @@ ul { margin: 0; padding: 0; list-style: none; }
 /* 有卡图时，攻守/等级已印在卡图上，选中与可发动的高亮仍然可见 */
 .gcard.has-img.exhausted { filter: saturate(0.7) brightness(0.85); }
 
+/* 场上怪兽叠加层：左上角等级/阶级/连接值徽标（图标与卡牌上的等级图标同款）+ 底部攻击力/守备力；占位卡面已自带文字层，不重复显示 */
+.gcard:not(.has-img) .gc-field-overlay { display: none; }
+.gcard .gc-field-overlay { position: absolute; inset: 0; pointer-events: none; }
+.gcard .gc-field-lv {
+  position: absolute; top: 2px; left: 2px;
+  display: inline-flex; align-items: center; gap: 1px;
+  padding: 1px 4px 1px 1px; border-radius: 99px;
+  background: rgba(8, 12, 24, 0.82); line-height: 1;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+.gcard .gc-field-lv b { font-size: 9px; font-weight: 800; color: #fff; text-shadow: 0 1px 1px rgba(0, 0, 0, 0.7); padding-right: 1px; font-variant-numeric: tabular-nums; }
+.gcard .gc-field-lv.rank b { color: #fde68a; }
+.gcard .gc-field-lv.link { padding: 1px; background: rgba(8, 12, 24, 0.78); }
+.gcard .gc-field-lv .lv-orb { display: block; flex: none; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.55)); }
+.gcard .gc-field-stats {
+  position: absolute; left: 0; right: 0; bottom: 0;
+  display: flex; align-items: baseline; justify-content: center; gap: 3px;
+  padding: 7px 2px 1.5px;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0) 0%, rgba(4, 8, 18, 0.82) 55%, rgba(4, 8, 18, 0.94) 100%);
+  font-size: 8.5px; font-weight: 800; color: #fff; line-height: 1.1;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.85);
+}
+.gcard .gc-field-stats .fs { display: inline-flex; align-items: baseline; }
+.gcard .gc-field-stats .fs i { font-style: normal; font-size: 7.5px; font-weight: 800; margin-right: 0.5px; }
+.gcard .gc-field-stats .fs.atk i { color: #ffb870; }
+.gcard .gc-field-stats .fs.def i { color: #8ec5ff; }
+.gcard .gc-field-stats .fs.mod { color: var(--gold); }
+/* 有叠加层时为角标让位：连锁序号在右上角，控制权/标记在等级徽标下方，指示物/素材在攻守条上方 */
+.gcard.has-img.field-stats .gc-badge.chain { top: 2px; right: 2px; line-height: 13px; font-size: 8.5px; padding: 0 2.5px; }
+.gcard.has-img.field-stats .gc-badge.ctrl,
+.gcard.has-img.field-stats .gc-badge.info { top: 19px; left: 2px; }
+.gcard.has-img.field-stats .gc-badge.counter,
+.gcard.has-img.field-stats .gc-badge.mats { bottom: 17px; }
+
 /* 卡框配色（参考卡牌大类） */
 .gcard.f-normal { border-color: #c8b273; background: linear-gradient(180deg, #7a6a3a, #4d4224); }
 .gcard.f-effect { border-color: #d98b3c; background: linear-gradient(180deg, #8a4f1e, #57300f); }
