@@ -59,16 +59,16 @@ src/
 3. `lib.loadScript(handle, 'constant.lua' | 'utility.lua', ...)`（引擎不会自动加载，必须由宿主预加载；已在 Phase 0 验证）。
 4. 按卡组顺序调用 `lib.duelNewCard` 注入双方主卡组 / 额外卡组：
    - 牌堆数组约定 `deck[0..n-1]` 为「从卡组顶到底」。
-   - 引擎 `field::add_card`：`sequence=0` 将其放到牌堆顶（`push_back`，抽卡取 `back()`）。因此**逆序**注入（先注入牌堆底，最后注入牌堆顶）。
-   - 正常随机起手：引擎在 `startDuel` 时用种子洗切（非 `PSEUDO_SHUFFLE`）。
-   - 自定义起手：设置 `PSEUDO_SHUFFLE`，由我方用同一随机种子生成器做 Fisher–Yates 洗牌，再把指定的起手牌放到牌堆顶后注入；额外卡组同样由我方洗牌后注入。
+   - **实测**：本版本引擎的 `field::add_card` 中 `sequence=0` 将卡放到牌堆顶且不触发洗牌检查，而 `Processors::Startup` 会在启动前清零洗牌检查标志——即 `startDuel` **不会**自动洗切牌堆（与 `PSEUDO_SHUFFLE` 无关）。
+   - 因此开局的「正常洗切」由**宿主**完成：`EngineHost.createSession` 用由用户种子派生的确定性 PRNG（`createRng(`${seedInput}:deck:${team}`)`，mulberry32）对主卡组与额外卡组做 Fisher–Yates 洗牌，再**逆序**（先底后顶）以 `sequence=0` 注入。相同 `seedInput` + 相同卡组顺序必然得到相同的牌堆顺序。
+   - 自定义起手：`customHand` 中的卡以 `location=HAND` 在 `startDuel` 前直接注入手牌，`startingDrawCount = max(0, handSize - customHand.length)`，剩余起手由引擎从洗切后的牌堆顶正常抽取。不需要 `PSEUDO_SHUFFLE`。
 5. `lib.startDuel(handle)`。
-6. 循环：`duelProcess` → `duelGetMessage` → 若 `CONTINUE` 继续；`WAITING` 时读取最后一个提示消息，构造提示与快照返回主线程；`END` 结束。
+6. 循环（`DuelLoop.advance`）：`duelProcess` → `duelGetMessage` → 若 `CONTINUE` 继续；`WAITING` 时取最后一条请求类消息为提示、构建引擎查询快照返回主线程；`END` 结束。收到 `WIN` 消息时即使引擎仍返回 `WAITING` 也按 `END` 处理（引擎发 WIN 后不会自行清空处理器队列）。
 
 ### 3.3 随机种子
 - 决斗种子为 4×u64（xoshiro256**），禁止全 0。
-- 用户输入的种子字符串（任意文本或数字）经 `xmur3` 哈希扩展为 4 个 64 位整数；重放日志记录完整四元组与用户原始输入。
-- 自定义起手的我方洗牌使用由用户种子派生的 `mulberry32` 序列，保证确定性且与引擎 RNG 独立。
+- 用户输入的种子字符串（任意文本或数字）经 `cyrb128` 哈希扩展为 4 个 64 位整数；重放日志记录完整四元组与用户原始输入。
+- 宿主洗牌 PRNG 与引擎 RNG 使用同一用户种子的不同域前缀派生，互不干扰且完全可复现。
 
 ### 3.4 生命周期与内存
 - 每个 Worker 同时只持有一个决斗句柄（按需懒创建 core）。重开/回退先 `destroyDuel` 再重建。
@@ -92,12 +92,19 @@ src/
 ## 5. 状态同步模型
 
 每个 `WAITING` / `END` 决策点，Worker 执行 `buildSnapshot()`：
-- `duelQueryField()`：卡组/手牌/墓地/除外/额外数量、各怪兽区与魔陷区表示形式与素材数、连锁列表。
-- 对每个区域调用 `duelQueryLocation()`（`flags = ALL`）：
-  - `MZONE`/`SZONE`（0..6，含 P 区与场地：EDOPro 中 PZONE 位于 SZONE 的 0、4 号位或独立 PZONE，取决于规则标志；本作固定 MR5，灵摆区与魔陷区共用区域 0/4，通过引擎返回的 `location` 区分）、`FZONE`、`PZONE`、`EMZONE`（5 个格子按 sequence 1..5 映射到 `MZONE` 的 controller 0/1 sequence 5/6 与额外怪兽逻辑）、`HAND`、`GRAVE`、`REMOVED`、`DECK`（训练辅助，可见）、`EXTRA`、超量素材（`OVERLAY` + `overlaySequence`）。
-- 额外怪兽区：EDOPro core 中额外怪兽区是 `MZONE` 的 sequence 5、6（双方各两个共用格）：controller 0 的 5/6 与 controller 1 的 5/6 对应同一物理格？——以引擎查询结果为准，`snapshot.ts` 中将 `(controller, MZONE, seq 5|6)` 归并到 2 个共享 EMZONE 格位。
-- 快照包含每张卡的：`code`、`controller`、`location`、`sequence`、`position`、`overlaySequence`、`owner`、`attack/defense`（当前值）、`baseAttack/baseDefense`、`level/rank/link`、`counters`、`overlayCards`（素材 code 列表）、`isPublic/isHidden`、`status`、`targetCards` 等。
-- 消息流在同一批次内先经 `reducer.ts` 提炼出**事件**（抽卡、召唤、发动、连锁、移动、伤害、LP 变化、洗切、公开等）用于日志和动效提示，随后快照整体替换展示状态。两者互不依赖：即使某条消息缺少专门处理，界面状态仍与引擎一致。
+- `duelQueryField()`：LP、各怪兽区/魔陷区占用与素材数、各区域数量、连锁列表。
+- 对每方 `HAND`、`DECK`、`EXTRA`、`GRAVE`、`REMOVED`、`MZONE`、`SZONE` 调用底层 `_ocgapiDuelQueryLocation` 原始缓冲区查询（`ALL_QUERY_FLAGS`），由项目自研的 `protocol/query-codec.ts` 解码。
+  - 原因：`ocgcore-wasm@0.1.7` 自带的 `readQuery` 缺少 `QUERY_TYPE` 分支（导致任何含 TYPE 的查询错位返回 null）且 `COUNTERS` 字节序相反。自研解码器直接按实测的 WASM 输出格式解码（属性序列 `[u16 size][u32 flag][payload]`，空槽为单个 `u16 0`，`END` 标记 `0x80000000`），对未知属性按 size 跳过。样本与格式见 `docs/PROTOCOL.md` §5 与 `tests/unit/query-codec.test.ts`。
+- 区域映射（实测）：`SZONE` 的 0..4 号为魔陷区（MR5 中 0 与 4 同时是灵摆区），5 号（`location=FZONE`）为场地魔法区；`MZONE` 的 0..4 为主要怪兽区，5、6 为双方共用的额外怪兽区格位（按 controller 归并到 `emzone[0..1]`）；`DECK` 查询返回底→顶顺序，快照反转为顶→底。
+- 每张卡：`code`、`controller`、`location`、`sequence`、`position`、`overlaySequence`、`owner`、`attack/defense`（当前值）、`baseAttack/baseDefense`、`level/rank`、`linkRating/linkMarker`、`lscale/rscale`、`counters`、`overlayCards`（素材卡密列表）、`overlayCount`（来自字段查询）、`isPublic/isHidden`、`status`、`reason`。
+- LP 以有符号 32 位保存（引擎字段查询为 u32 传输，伤害溢出时可能为负值）。
+- 消息流在同一批次内先经 `reduceMessages()` 提炼为**事件**（抽卡、召唤、发动、连锁、移动原因、伤害、LP 变化、洗切、公开等），主线程据此生成中文日志（`duel/log/format.ts`）；随后快照整体替换展示状态。即使某条消息缺少专门处理，界面状态仍与引擎一致，未知消息会进入诊断列表。
+- 提示构建：`protocol/prompts.ts` 把请求消息转为 `DuelPrompt`；`HINT`（`MESSAGE`/`SELECTMSG`/`OPSELECTED`）中的描述编号解析为中文后作为 `hint` 附在提示上。
+
+### 5.0 交互补充规则（控制器）
+- **空连锁窗口自动跳过**：`SELECT_CHAIN` 且 `forced=false && selects.length===0` 时只可能放弃，控制器对任意玩家自动提交 `chain(null)` 并记入响应日志与历史（`auto:true`），不打扰用户。
+- **被动对手**：`controller/passive-opponent.ts` 仅在 `opponentMode='passive'` 且提示属于对方座位时自动响应（规则见 `docs/PROTOCOL.md` §8）；自动响应之间可插入可配置的界面停顿（快速模式为 0）。
+- **历史与回退**：历史点记录「到达该提示前已提交的响应数」。回退 = `destroyDuel` → 以相同 config/seed 重建 → 重放前 n 条响应（逐步校验提示类型与玩家）→ 截断后续历史与响应 → 停在目标提示。重开（相同种子）直接重建；新种子替换 `seedInput`。
 
 ### 5.1 隐藏信息
 引擎查询会返回双方所有卡牌（含对方手牌、双方卡组顺序）。UI 层按练习模式决定可见性：
@@ -146,14 +153,23 @@ src/
 
 ## 10. PWA 与缓存
 
-- `public/manifest.webmanifest`：standalone、portrait、主题色、图标（SVG/PNG 占位生成）。
-- `public/sw.js`（构建时由 `scripts/build-sw.mjs` 注入版本清单）：预缓存应用壳（`index.html`、JS/CSS、图标、`wasm/ocgcore.sync.wasm`、`data/*`），`scripts.pack.gz` 与 `data/*` 采用 cache-first + 版本化缓存名（`cts-v<dataVersion>-<buildHash>`）；旧版本缓存在 activate 时清理。
+- `public/manifest.webmanifest`：standalone、portrait、主题色、SVG 与 PNG 图标（含 maskable）、快捷入口（开始练习 / 卡组管理）。
+- `dist/sw.js` 由 `scripts/build-sw.mjs` 在 `vite build` 之后生成：扫描 `dist/` 注入预缓存清单，缓存版本 `cts-<dataVersion>-<buildId>`（buildId 为全部产物内容哈希前 10 位）。
+  - 预缓存（install）：`index.html`、带哈希的 `assets/*`、图标、manifest、`/wasm/ocgcore.sync.wasm`、`/data/` 下小型 JSON 与 `cards.engine.bin`。
+  - 按需缓存（fetch，cache-first）：`/data/cards.i18n.*.bin`、`/data/scripts.pack.gz`（大文件不阻塞安装）、其余 `/data/`、`/wasm/`、`/assets/`、`/icons/`。
+  - 导航请求：优先返回缓存的 `/index.html`，缺失时回退网络。
+  - 匹配使用 `ignoreVary: true`（模块脚本带 `Origin` 头，而预缓存响应可能含 `Vary`）。
+  - `activate` 时删除旧版本 `cts-*` 缓存并 `clients.claim()`；`install` 时 `skipWaiting()`。
+- 页面侧 `src/resources/offline.ts`：「下载 / 缓存全部离线数据」依次请求 12 个关键资源（应用壳 + WASM + 8 个数据文件）促使其进入缓存，并逐项检查缓存状态；`clearOfflineCaches()` 清理 `cts-*` 缓存。
+- 数据版本变化（`version.json` 的 `dataVersion`）会导致新 SW 版本与新缓存名，旧缓存在激活时清理；页面不缓存旧 service worker 脚本（Nginx 对 `/sw.js` 设置 `no-cache`）。
+- 浏览器存储配额不足时，存储层将 `QuotaExceededError` 包装为中文提示（`StorageError`），设置页展示 `navigator.storage.estimate()` 并支持申请持久化存储。
 - 不拦截跨域请求；无外部 API 依赖。
-- 更新：页面监听 `registration.updatefound`，提示用户刷新；数据版本变化时重新缓存。
 
 ## 11. 已知限制（如实记录）
 
-- 重放的确定性依赖引擎在相同输入下可复现；已对测试覆盖的场景验证。若脚本使用非确定性来源（未覆盖的极端卡牌），回退功能会在检测到提示不一致时中止并提示。
-- 引擎绑定库固定设置 `enableUnsafeLibraries: true`（允许 Lua 脚本使用部分标准库）。我们仅加载固定提交的可信脚本，不接受用户上传脚本；此行为记录于第三方说明。
+- 重放的确定性依赖引擎在相同输入下可复现；已对测试覆盖的场景验证（单元/集成/E2E）。若脚本使用非确定性来源（未覆盖的极端卡牌），回退功能会在检测到提示不一致时中止并提示。
+- 引擎绑定库固定设置 `enableUnsafeLibraries: true`（允许 Lua 脚本使用部分标准库）。我们仅加载固定提交的可信脚本包，不接受用户上传脚本；此行为记录于第三方说明。
 - 未导入 unofficial/rush/skill 脚本与对应数据库，卡池范围为 BabelCDB `cards.cdb` 的 14,794 张。
-- 卡图：默认使用程序生成的通用占位卡面；预留 `cards/image-resolver` 适配层，仅从用户自行配置的合法来源（本地目录/URL 模板）加载。
+- 上游数据缺口：88264978/88264979 无脚本（见 `docs/DATA_COVERAGE.md`）。
+- 卡图：默认使用程序生成的通用占位卡面（`src/components/CardFace.tsx`）；未接入任何外部卡图源。
+- 真机浏览器（iOS Safari / Android Chrome / Firefox）与 Docker/Nginx 运行时未在本环境实测，详见 `docs/TEST_REPORT.md` §6。

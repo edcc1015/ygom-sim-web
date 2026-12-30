@@ -48,6 +48,7 @@ export function PracticeSetupPage() {
   const lflists = useAppStore((s) => s.lflists)
   const settings = useAppStore((s) => s.settings)
   const decks = useDecksStore((s) => s.decks)
+  const recentIds = useDecksStore((s) => s.recentIds)
   const loadDecks = useDecksStore((s) => s.load)
   const markRecent = useDecksStore((s) => s.markRecent)
   const initProgress = useDuelStore((s) => s.initProgress)
@@ -71,7 +72,9 @@ export function PracticeSetupPage() {
       } catch { saved = null }
       if (cancelled) return
       const base = defaultPracticeConfig()
-      const ownId = decks.find((d) => d.name === saved?.deckName0)?.id ?? decks[0].id
+      // 优先使用最近编辑/打开的卡组（从卡组编辑器「以此卡组开始练习」跳转而来时即为该卡组）
+      const recentOwn = recentIds.find((id) => decks.some((d) => d.id === id))
+      const ownId = recentOwn ?? decks.find((d) => d.name === saved?.deckName0)?.id ?? decks[0].id
       let oppName = saved?.deckName1
       if (oppName === saved?.deckName0) oppName = undefined
       const oppId = oppName ? (decks.find((d) => d.name === oppName)?.id ?? 'mirror') : 'mirror'

@@ -1,0 +1,133 @@
+# 卡组展开训练模拟器（Card Training Simulator）
+
+移动端竖屏优先的游戏王卡组构筑、起手测试、展开练习与手坑应对训练工具。规则完全由真实的 **OCGCore 11.0**（EDOPro `ygopro-core` 经 `ocgcore-wasm@0.1.7` 编译的 WebAssembly 版本）在 Web Worker 中执行；纯前端静态站点，可离线使用（PWA）。
+
+- **不含任何官方游戏的专有素材**：卡面为程序生成的通用占位卡面；卡牌文本、效果脚本、禁限卡表来自固定版本的开源数据（见 `THIRD_PARTY_NOTICES.md`）。
+- **全卡池**：`ProjectIgnis/BabelCDB cards.cdb` 的 14,794 张卡牌，13,785 个效果脚本全部随站点分发（打包为单一 `scripts.pack.gz`，约 5.2MB），简体中文文本覆盖 14,792 张（其余 2 条为数据库中的纯 TOKEN 占位条目，回退英文）。
+- **不是“少量测试卡”的演示**：Worker 内为全部脚本与卡牌数据，任选卡牌数据库中的卡组均可运行。数据覆盖率与逐卡初始化校验见 `docs/DATA_COVERAGE.md`。
+
+## 功能一览
+
+| 模块 | 说明 |
+| --- | --- |
+| 决斗引擎 | Worker 内运行 OCGCore WASM（sync 构建，不依赖 JSPI）；宿主注入牌堆/自定义起手；自研查询缓冲区解码器（修复上游 0.1.7 解码缺陷）；全部 21 种提示（`SELECT_*` / `SORT_*` / `ANNOUNCE_*` / 猜拳）均已实现 UI 与响应编码 |
+| 竖屏决斗界面 | 对手信息→对手手牌→对手魔陷→对手怪兽→额外怪兽区/阶段条→己方怪兽→己方魔陷→手牌→操作栏；卡牌显示攻守/表示形式/表侧里侧/控制权/可发动/可选/已选/连锁标记/指示物/超量素材；点击弹操作面板、长按看详情、底部弹层多选确认/取消、区域高亮选择、手牌横向滚动 |
+| 卡组编辑器 | 新建/重命名/复制/删除/最近编辑/封面；主/额外/副卡组；数量调整/排序；YDK 导入导出；卡组文本导入导出；全卡池搜索（卡名/英文名/卡密/类型/种族/属性/等级·阶级·连接/攻守/刻度/魔陷子类型/系列字段+繁简子类筛选、排序）；标准/无限制/自定义三种合法性模式与禁限卡表 |
+| 展开练习 | 先攻/后攻、初始手牌数、自定义起手（双方分别配置，手坑干扰模式可预填灰流丽等）、LP、随机种子、对手控制模式（被动对手 / 双边手动 / 手坑干扰）、一键重开（同种子同起手 / 新随机种子 / 清除自定义起手） |
+| 练习辅助与记录 | 中文决斗日志（抽卡、召唤、检索、发动、连锁、移动原因、伤害等）；操作历史列表；练习记录保存（含完整重放日志与文本日志）、查看、删除、以相同种子重新练习、自动重放到结束 |
+| 回退重放 | 基于「初始配置 + 完整 4×u64 种子 + 全部响应」重建引擎并重放；重放前逐步校验提示类型与玩家，不一致立即中止；确定性由集成测试与 E2E 验证 |
+| PWA / 离线 | Web App Manifest、Service Worker 版本化缓存（应用壳、WASM、卡牌数据、脚本包）；“设置与数据”页可一键缓存全部离线资源并查看逐项状态；离线刷新后可进入决斗（E2E 验证） |
+| 本地存储 | IndexedDB 保存卡组、练习记录、设置；备份导出/导入（JSON，≤20MB，结构校验，合并/覆盖两种模式）；配额不足提示；清除本机数据 |
+
+## 快速开始（本地开发）
+
+环境要求：Node.js ≥ 22.13（推荐 24）、npm；首次准备数据时需要访问 GitHub 的网络（可用代理）。
+
+```bash
+# 1. 安装依赖
+npm ci
+
+# 2. 拉取固定版本的开源引擎/脚本/卡牌数据库/禁限卡表到 vendor/ 与 downloads/
+#    如果处于需要代理的网络环境：
+#    export https_proxy=http://<proxy>:<port> http_proxy=http://<proxy>:<port>
+bash scripts/fetch-vendor.sh
+
+# 3. 生成站点静态数据资源（public/data/*.bin、scripts.pack.gz、lflists.json、version.json）
+npm run data:build
+
+# 4. 启动开发服务器（http://localhost:5173）
+npm run dev
+```
+
+> `npm run dev` 下不注册 Service Worker；PWA 离线功能请使用 `npm run build && npm run preview` 验证。
+
+### 构建与预览
+
+```bash
+npm run build      # 复制引擎 wasm、类型检查、vite 构建、生成 dist/sw.js（版本化缓存）
+npm run preview    # 本地预览 dist/
+```
+
+`dist/` 即完整静态站点产物（含 `index.html`、`assets/`、`data/`、`wasm/`、`icons/`、`manifest.webmanifest`、`sw.js`），可直接部署到任意静态服务器。
+
+### 测试
+
+```bash
+npm test                 # 单元 + 集成测试（Vitest，真实引擎在 Node 中运行）
+npm run test:unit        # 仅单元测试
+npm run test:integration # 仅集成测试（真实 OCGCore WASM）
+npm run build && npm run test:e2e   # 端到端测试（Playwright + 本机 Chromium headless shell）
+npm run data:check       # 重新生成卡牌数据覆盖率报告 docs/DATA_COVERAGE.md
+```
+
+最近一次实际运行结果见 `docs/TEST_REPORT.md`（单元/集成 138 项全部通过；E2E 24 步全部通过；截图位于 `docs/screenshots/`）。
+
+## 数据资源说明
+
+| 文件（`public/data/`） | 说明 |
+| --- | --- |
+| `cards.engine.bin` | 14,794 张卡的引擎数值（code/alias/type/level/attribute/race/attack/defense/lscale/rscale/link_marker/setcodes/ot/category），每卡 48 字节 |
+| `cards.i18n.zh-CN.bin` / `en-US.bin` | 卡名、效果文本、脚本字符串（str1–str16）；按需切片解码 |
+| `strings.zh-CN.json` / `en-US.json` | `!system` / `!victory` / `!setname` / `!counter` |
+| `lflists.json` | 8 个禁限卡表（OCG / TCG / World / GOAT / Speed / Rush 等） |
+| `scripts.pack.gz` | 13,785 个 Lua 脚本的二进制打包（gzip 后约 5.2MB；Worker 内解压为 32MB 缓冲区按名同步切片） |
+| `version.json` | 数据版本号、上游提交、各文件 SHA-256、计数与体积 |
+| `wasm/ocgcore.sync.wasm` | 引擎 WASM（来自 `ocgcore-wasm@0.1.7/lib/ocgcore.sync.wasm`） |
+
+更新数据版本：修改 `scripts/pinned-sources.mjs` 与 `scripts/fetch-vendor.sh` 中的固定提交 → 删除 `vendor/`、`downloads/` 后重新拉取 → `npm run data:build` → `npm run data:check` → 重新构建。`version.json` 的 `dataVersion` 变化会导致 Service Worker 生成新的缓存版本并清理旧缓存。
+
+## 目录结构
+
+```text
+src/
+  app/            路由、应用状态（卡牌库/设置）、初始化
+  pages/          首页、卡组管理、卡组编辑器、练习设置、决斗、练习记录、设置与数据
+  components/     通用组件（占位卡面、卡牌详情、弹层、虚拟列表、卡牌选择器等）
+  duel/
+    engine/       core 宿主与会话（EngineHost/EngineSession）、DuelLoop、种子与洗牌
+    protocol/     消息分类、提示构建、响应编码与校验、查询缓冲区解码器
+    worker/       Web Worker（duel.worker.ts）、RPC 协议、主线程客户端、进程内客户端
+    state/        快照构建、消息归约、日志格式化、Zustand 决斗 store
+    controller/   决斗控制器、练习配置、被动对手策略、重放日志
+    log/          事件 → 中文文本
+    ui/           决斗界面辅助组件与客户端单例
+  cards/          二进制解析、卡牌数据库、中文化常量
+  decks/          卡组模型/工具、YDK 与文本导入导出、合法性检查、禁限表、示例卡组
+  storage/        IndexedDB 封装、仓储、备份恢复、配额
+  resources/      卡牌数据加载、离线缓存预热与状态
+  styles/         CSS（无第三方 UI 框架）
+scripts/          数据拉取/构建/检查、SW 生成、资源准备
+tests/            unit / integration / e2e 与 helpers
+docs/             DATA_COVERAGE.md、PROTOCOL.md、DEPLOYMENT.md、TEST_REPORT.md、screenshots/
+deploy/nginx.conf Nginx 站点配置（Docker 内）   nginx.conf  裸机 Nginx 示例
+Dockerfile  docker-compose.yml  .dockerignore  .env.example
+PLAN.md  ARCHITECTURE.md  PROGRESS.md  THIRD_PARTY_NOTICES.md
+```
+
+## 部署
+
+- **Docker（推荐）**：`cp .env.example .env`（按需修改端口/代理）→ `docker compose up -d --build` → 访问 `http://<server>:8080`。详见 `docs/DEPLOYMENT.md`。
+- **静态部署（Nginx）**：`npm ci && bash scripts/fetch-vendor.sh && npm run data:build && npm run build` → 将 `dist/` 复制到站点目录 → 使用根目录 `nginx.conf`（或 `deploy/nginx.conf`）作为站点配置，包含 WASM MIME、SPA 回退、缓存策略、安全响应头与 HTTPS 说明。
+
+## 已知限制与未验证项（摘要）
+
+- **未在真机/移动浏览器上实测**：自动化与截图均在桌面级 Chromium（headless shell）中模拟移动视口（360×800、390×844、430×932）完成；iOS Safari、Android Chrome、Firefox 的实际运行未验证（代码未使用 JSPI/SharedArrayBuffer 等实验特性，但请以真机测试为准）。Hover 不参与任何必要操作。
+- **卡图**：仅通用占位卡面（无授权卡图）。`src/components/CardFace.tsx` 为卡面渲染入口，可替换为自有卡图适配层。
+- **卡牌效果覆盖**：全部 13,785 个脚本已由真实引擎逐卡加载并执行 `initial_effect` 校验（14,790/14,794 成功；2 张上游缺脚本：88264978/88264979「真红眼暗钢龙」异画，2 条纯 TOKEN 条目无脚本属正常）；但**未逐卡验证全部 14,794 张卡在每种对局情形下的效果结算**。集成测试覆盖了代表性卡牌与全部召唤方式（详见 `docs/TEST_REPORT.md`）。
+- **未导入 unofficial / rush / skill / pre-errata 脚本**（对应卡牌不在 `cards.cdb` 中）。
+- **重放确定性**：在相同版本/配置/输入下经集成测试与 E2E 验证；若未来脚本使用非确定性来源（如 `os.time`），回退或复盘会在提示不一致时中止并提示。记录跨数据版本重放时给出警告。
+- **被动对手**不做智能决策：仅按引擎允许的放弃/结束操作处理，强制选择时使用默认合法项并在日志标注。
+- **未实现**：联机对战、AI 对手、展开路线管理、起手概率分析（已保留控制器/引擎/统计层接口边界）。
+- **依赖上游数据**：`ocgcore-wasm@0.1.7` 的 `readQuery` 缺陷通过项目内自研解码器绕开（未修改 npm 包），详见 `docs/PROTOCOL.md`。
+- **浏览器存储**：清除浏览器数据或使用隐私模式会丢失本地卡组/记录，建议定期在“设置与数据”导出备份。
+
+## 文档索引
+
+- `PLAN.md` — 开发计划与阶段划分
+- `ARCHITECTURE.md` — 架构设计与关键技术决策
+- `PROGRESS.md` — 开发进度、当前问题、测试结果、下一步
+- `docs/PROTOCOL.md` — 引擎协议适配说明（消息/响应/查询缓冲区/被动对手/重放）
+- `docs/DATA_COVERAGE.md` — 卡牌与脚本覆盖率报告（自动生成）
+- `docs/TEST_REPORT.md` — 实际测试结果、性能测量、截图清单、已知问题
+- `docs/DEPLOYMENT.md` — 服务器部署步骤（静态 + Docker + HTTPS + 更新）
+- `THIRD_PARTY_NOTICES.md` — 第三方组件、数据来源与许可证

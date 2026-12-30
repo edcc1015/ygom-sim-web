@@ -1,0 +1,29 @@
+services:
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      # 如构建机需要代理访问外网，可在 .env 中设置 BUILD_HTTPS_PROXY / BUILD_HTTP_PROXY
+      args:
+        HTTP_PROXY: ${BUILD_HTTP_PROXY:-}
+        HTTPS_PROXY: ${BUILD_HTTPS_PROXY:-}
+        NO_PROXY: ${BUILD_NO_PROXY:-localhost,127.0.0.1}
+    image: card-training-simulator:latest
+    container_name: card-training-simulator
+    restart: unless-stopped
+    ports:
+      - "${APP_PORT:-8080}:80"
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/manifest.webmanifest"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    # 纯静态站点，不需要读写任何卷；卡组与练习记录保存在浏览器本地的 IndexedDB 中
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx
+      - /var/run
+      - /tmp

@@ -136,6 +136,15 @@ function isEmptyLocPos(l: QueryLocPos): boolean {
 /** 解析单张卡的属性记录；遇到空槽（size=0）返回 null */
 export function decodeCardQueryFrom(c: Cursor): DecodedCardQuery | null {
   const out: DecodedCardQuery = {}
+  try {
+    return decodeCardQueryLoop(c, out)
+  } catch {
+    // 截断/异常的缓冲区：返回已解析出的部分，避免抛出异常
+    return out
+  }
+}
+
+function decodeCardQueryLoop(c: Cursor, out: DecodedCardQuery): DecodedCardQuery | null {
   for (;;) {
     if (c.avail < 2) break
     const size = c.u16()
