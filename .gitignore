@@ -17,3 +17,5 @@ dev-dist/
 *.tsbuildinfo
 /dist-*/
 /public/cards/
+task.md
+PROGRESS.md

@@ -100,13 +100,14 @@ add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" alway
 2. 打开仓库 **Settings → Pages → Build and deployment → Source**，选择 **GitHub Actions**。
 3. 推送到 `main` 分支，或在 **Actions → Deploy to GitHub Pages → Run workflow** 手动触发（默认分支不是 `main` 时请修改工作流顶部的 `branches`）。
 4. 等待 `build` 与 `deploy` 两个 job 完成，访问：
-   - 项目站点：`https://<用户名>.github.io/<仓库名>/`（工作流自动以 `/<仓库名>/` 作为 base）
+   - 自定义域名：仓库根目录存在 `CNAME` 文件（如 `ygo.edcc.asia`）时，工作流自动以根路径 `/` 作为 base 并把 `CNAME` 复制进发布产物；请在仓库 **Settings → Pages → Custom domain** 填写同一域名，并在 DNS 服务商处将域名指向 GitHub Pages（A 记录 `185.199.108.153` / `185.199.109.153` / `185.199.110.153` / `185.199.111.153`，或 CNAME 记录 `<用户名>.github.io`；使用 Cloudflare 代理时需关闭或正确配置代理/SSL 模式）。
+   - 项目站点：`https://<用户名>.github.io/<仓库名>/`（无 `CNAME` 时工作流自动以 `/<仓库名>/` 作为 base）
    - 用户站点（仓库名为 `<用户名>.github.io`）：`https://<用户名>.github.io/`（base 为 `/`）
-   - 需要其它 base 时：在仓库 **Settings → Secrets and variables → Actions → Variables** 添加 `PAGES_BASE_PATH`（如 `/ygom-sim/`，以 `/` 开头和结尾）。
+   - 需要其它 base 时：在仓库 **Settings → Secrets and variables → Actions → Variables** 添加 `PAGES_BASE_PATH`（如 `/ygom-sim/`，以 `/` 开头和结尾；存在 `CNAME` 时仍以 `CNAME` 优先）。
 
 ### 3.2 工作流做了什么
 
-`npm ci` → `bash scripts/fetch-vendor.sh`（固定提交的 CardScripts / BabelCDB / LFLists / mycard 文本）→ `node scripts/build-data.mjs` → `npx vitest run`（单元/集成回归）→ `python3 scripts/fetch-card-images.py --concurrency 32`（下载并压缩简体中文卡图，可断点续传）→ `BASE_PATH=<base> npm run build`（产物含 `sw.js` 与 `.nojekyll`）→ `actions/upload-pages-artifact` + `actions/deploy-pages`。
+`npm ci` → `bash scripts/fetch-vendor.sh`（固定提交的 CardScripts / BabelCDB / LFLists / mycard 文本）→ `node scripts/build-data.mjs` → `npx vitest run`（单元/集成回归）→ `python3 scripts/fetch-card-images.py --concurrency 32`（下载并压缩简体中文卡图，可断点续传）→ 复制 `CNAME`（如有）→ `BASE_PATH=<base> npm run build`（产物含 `sw.js` 与 `.nojekyll`）→ `actions/configure-pages` + `actions/upload-pages-artifact` + `actions/deploy-pages`。
 
 工作流用 `actions/cache` 缓存 `downloads/`、`vendor/` 与 `public/cards/`：**首次运行**需下载约 1.5 万张卡图（约 8–12 分钟），之后的构建命中缓存只需几分钟。
 

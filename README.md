@@ -123,13 +123,14 @@ tests/            unit / integration / e2e 与 helpers
 docs/             DATA_COVERAGE.md、PROTOCOL.md、DEPLOYMENT.md、TEST_REPORT.md、screenshots/
 deploy/nginx.conf Nginx 站点配置（Docker 内）   nginx.conf  裸机 Nginx 示例
 Dockerfile  docker-compose.yml  .dockerignore  .env.example
-PLAN.md  ARCHITECTURE.md  PROGRESS.md  THIRD_PARTY_NOTICES.md
+PLAN.md  ARCHITECTURE.md  THIRD_PARTY_NOTICES.md  LICENSE
 ```
 
 ## 部署
 
 - **Docker（推荐）**：`cp .env.example .env`（按需修改端口/代理）→ `docker compose up -d --build` → 访问 `http://<server>:8080`。详见 `docs/DEPLOYMENT.md`。
 - **静态部署（Nginx）**：`npm ci && bash scripts/fetch-vendor.sh && npm run data:build && npm run build` → 将 `dist/` 复制到站点目录 → 使用根目录 `nginx.conf`（或 `deploy/nginx.conf`）作为站点配置，包含 WASM MIME、SPA 回退、缓存策略、安全响应头与 HTTPS 说明。
+- **GitHub Pages**：推送到 GitHub 后由 `.github/workflows/deploy-pages.yml` 自动构建并部署（CI 内拉取固定上游数据、生成脚本包、下载卡图、跑单元/集成测试）；仓库根目录存在 `CNAME`（自定义域名）时以根路径 `/` 构建，否则项目站点使用 `/<仓库名>/`。详见 `docs/DEPLOYMENT.md` §3。
 
 ## 已知限制与未验证项（摘要）
 
@@ -147,7 +148,6 @@ PLAN.md  ARCHITECTURE.md  PROGRESS.md  THIRD_PARTY_NOTICES.md
 
 - `PLAN.md` — 开发计划与阶段划分
 - `ARCHITECTURE.md` — 架构设计与关键技术决策
-- `PROGRESS.md` — 开发进度、当前问题、测试结果、下一步
 - `docs/PROTOCOL.md` — 引擎协议适配说明（消息/响应/查询缓冲区/被动对手/重放）
 - `docs/DATA_COVERAGE.md` — 卡牌与脚本覆盖率报告（自动生成）
 - `docs/TEST_REPORT.md` — 实际测试结果、性能测量、截图清单、已知问题

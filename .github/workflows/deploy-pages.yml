@@ -1,9 +1,9 @@
 # 自动构建并部署到 GitHub Pages（纯静态站点 + Service Worker / PWA）。
 # 使用方式：把仓库推送到 GitHub → Settings → Pages → Build and deployment → Source 选择「GitHub Actions」→ 推送 main 分支或手动触发本工作流。
 # 说明：
-#  - 仓库默认分支不是 main 时，请同步修改下方 branches。
-#  - 项目站点（https://<user>.github.io/<repo>/）会自动以 /<repo>/ 作为 base 构建；用户站点（仓库名 <user>.github.io）使用根路径。
-#    如需自定义 base，可在仓库 Variables 中设置 PAGES_BASE_PATH（例如 /ygom-sim/）。
+#  - 仓库根目录存在 CNAME（自定义域名）时以根路径 / 构建，并把 CNAME 复制进发布产物（需在 Settings → Pages 配置同一自定义域名与 DNS）。
+#  - 无 CNAME 时：项目站点（https://<user>.github.io/<repo>/）自动以 /<repo>/ 作为 base 构建；用户站点（仓库名 <user>.github.io）使用根路径。
+#    如需自定义 base，可在仓库 Variables 中设置 PAGES_BASE_PATH（例如 /ygom-sim/；CNAME 优先）。
 #  - 卡牌数据、脚本包与卡图不在仓库中（见 .gitignore），由本工作流按固定上游提交拉取/生成并缓存，最终产物约 350MB（GitHub Pages 站点上限 1GB）。
 name: Deploy to GitHub Pages
 
@@ -67,7 +67,9 @@ jobs:
       - name: Compute base path
         id: base
         run: |
-          if [ -n "${{ vars.PAGES_BASE_PATH }}" ]; then
+          if [ -f CNAME ]; then
+            echo "value=/" >> "$GITHUB_OUTPUT"
+          elif [ -n "${{ vars.PAGES_BASE_PATH }}" ]; then
             echo "value=${{ vars.PAGES_BASE_PATH }}" >> "$GITHUB_OUTPUT"
           elif [[ "${{ github.event.repository.name }}" == *.github.io ]]; then
             echo "value=/" >> "$GITHUB_OUTPUT"
@@ -78,10 +80,14 @@ jobs:
       - name: Build static site (base: ${{ steps.base.outputs.value }})
         env:
           BASE_PATH: ${{ steps.base.outputs.value }}
-        run: npm run build
+        run: |
+          npm run build
+          if [ -f CNAME ]; then cp CNAME dist/CNAME; fi
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
+        with:
+          enablement: true
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
