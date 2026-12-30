@@ -29,7 +29,7 @@ export function DecksPage() {
   const [menuDeck, setMenuDeck] = useState<Deck | null>(null)
   const [renameDeck, setRenameDeck] = useState<Deck | null>(null)
   const [deleteDeck, setDeleteDeck] = useState<Deck | null>(null)
-  const [importMode, setImportMode] = useState<'ydk' | 'text' | null>(null)
+  const [importMode, setImportMode] = useState<'ydk' | 'text' | 'ydke' | null>(null)
   const [presetBusy, setPresetBusy] = useState(false)
 
   useEffect(() => {
@@ -112,6 +112,7 @@ export function DecksPage() {
         <div className="btn-row" style={{ marginBottom: 12 }}>
           <button type="button" className="btn sm" onClick={() => { void handleNew() }}>新建卡组</button>
           <button type="button" className="btn sm" data-testid="import-ydk-btn" onClick={() => setImportMode('ydk')}>导入 YDK</button>
+          <button type="button" className="btn sm" data-testid="import-ydke-btn" onClick={() => setImportMode('ydke')}>导入 YDKE 卡组码</button>
           <button type="button" className="btn sm" data-testid="import-text-btn" onClick={() => setImportMode('text')}>导入卡组文本</button>
           <button type="button" className="btn sm" data-testid="presets-btn" disabled={presetBusy} onClick={() => { void handlePresets() }}>导入示例卡组</button>
         </div>

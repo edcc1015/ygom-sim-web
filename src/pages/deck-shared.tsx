@@ -8,6 +8,7 @@ import { toast } from '../components/Toast'
 import type { DeckSection } from '../decks/deck-utils'
 import type { Deck, LegalityMode, Lflist } from '../decks/types'
 import { MAX_YDK_BYTES, parseDeckText, parseYdk, type ParsedDeckText } from '../decks/ydk'
+import { isYdkeCode, parseYdke, YDKE_PREFIX } from '../decks/ydke'
 
 export const SECTION_LABELS: Record<DeckSection, string> = {
   main: '主卡组',
@@ -320,17 +321,24 @@ export function ConfirmModal(props: {
 /** 文件输入选择的文件超过此大小时直接拒绝（与 MAX_YDK_BYTES 一致） */
 export const MAX_IMPORT_FILE_BYTES = MAX_YDK_BYTES
 
+export type DeckImportMode = 'ydk' | 'text' | 'ydke'
+
 export interface DeckImportSheetProps {
   open: boolean
-  mode: 'ydk' | 'text'
+  mode: DeckImportMode
   onClose: () => void
   /** 通过校验后调用；是否关闭弹层由调用方决定 */
   onConfirm: (parsed: ParsedDeckText, name: string) => void | Promise<void>
 }
 
-function parseImportText(mode: 'ydk' | 'text', text: string, db: CardDatabase): ParsedDeckText {
+function parseImportText(mode: DeckImportMode, text: string, db: CardDatabase): ParsedDeckText {
+  // 任何模式下粘贴 ydke:// 卡组码都按 YDKE 解析；YDKE 模式下非卡组码则给出明确错误
+  if (mode === 'ydke' || isYdkeCode(text)) return parseYdke(text, db)
   return mode === 'ydk' ? parseYdk(text, db) : parseDeckText(text, db)
 }
+
+const IMPORT_TITLES: Record<DeckImportMode, string> = { ydk: '导入 YDK', text: '导入卡组文本', ydke: '导入 YDKE 卡组码' }
+const IMPORT_DEFAULT_NAMES: Record<DeckImportMode, string> = { ydk: '导入的卡组 (YDK)', text: '导入的卡组 (文本)', ydke: '导入的卡组 (YDKE)' }
 
 function limitErrorsOf(parsed: ParsedDeckText): string[] {
   const out: string[] = []
@@ -378,7 +386,7 @@ export function DeckImportSheet(props: DeckImportSheetProps) {
 
   if (!db) return null
 
-  const defaultName = mode === 'ydk' ? '导入的卡组 (YDK)' : '导入的卡组 (文本)'
+  const defaultName = IMPORT_DEFAULT_NAMES[mode]
   const finalName = fileName.trim() || defaultName
   const total = parsed ? parsed.main.length + parsed.extra.length + parsed.side.length : 0
 
@@ -416,7 +424,7 @@ export function DeckImportSheet(props: DeckImportSheetProps) {
   return (
     <Sheet
       open={open}
-      title={mode === 'ydk' ? '导入 YDK' : '导入卡组文本'}
+      title={IMPORT_TITLES[mode]}
       onClose={props.onClose}
       footer={
         <>
@@ -433,10 +441,13 @@ export function DeckImportSheet(props: DeckImportSheetProps) {
     >
       <div className="col">
         <div className="tiny mute">
-          {mode === 'ydk'
-            ? '支持 .ydk 文件或直接粘贴文本（#main / #extra / !side，每行一个卡牌 ID），最大 1MB。'
-            : '每行「数量 卡名」或「数量 卡牌ID」，可用 #主卡组 / #额外卡组 / #副卡组 分节，最大 1MB。'}
+          {mode === 'ydke'
+            ? `粘贴以 ${YDKE_PREFIX} 开头的卡组码（形如 ydke://主卡组!额外卡组!副卡组!）。在 YDK / 卡组文本导入框中粘贴 YDKE 卡组码也会自动识别。`
+            : mode === 'ydk'
+              ? '支持 .ydk 文件或直接粘贴文本（#main / #extra / !side，每行一个卡牌 ID），最大 1MB；也可直接粘贴 ydke:// 卡组码。'
+              : '每行「数量 卡名」或「数量 卡牌ID」，可用 #主卡组 / #额外卡组 / #副卡组 分节，最大 1MB；也可直接粘贴 ydke:// 卡组码。'}
         </div>
+        {mode !== 'ydke' && (
         <div className="field">
           <label htmlFor="deck-import-file">选择文件（.ydk / .txt）</label>
           <input
@@ -468,13 +479,14 @@ export function DeckImportSheet(props: DeckImportSheetProps) {
             }}
           />
         </div>
+        )}
         <div className="field">
-          <label htmlFor="deck-import-text">或粘贴内容</label>
+          <label htmlFor="deck-import-text">{mode === 'ydke' ? '粘贴 YDKE 卡组码' : '或粘贴内容'}</label>
           <textarea
             id="deck-import-text"
             className="textarea mono"
             data-testid="import-textarea"
-            placeholder={mode === 'ydk' ? '#main\n89631139\n#extra\n!side' : '3 青眼白龙\n1 死者苏生\n#额外卡组\n1 真红眼黑龙'}
+            placeholder={mode === 'ydke' ? 'ydke://...!...!...!' : mode === 'ydk' ? '#main\n89631139\n#extra\n!side' : '3 青眼白龙\n1 死者苏生\n#额外卡组\n1 真红眼黑龙'}
             value={text}
             onChange={(e) => setText(e.target.value)}
           />

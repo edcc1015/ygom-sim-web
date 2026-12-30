@@ -268,6 +268,56 @@ async function scenarioA(browser) {
     return '卡组列表保留 3 个卡组'
   })
 
+  await step('导入 YDKE 卡组码（ydke://）：按钮入口、YDK 输入框自动识别与导出往返', async () => {
+    // 构造合法 YDKE 卡组码：主卡组 40 张（4 种凡骨混编）、额外 2 张、副卡组 1 张
+    const enc = (arr) => {
+      const b = Buffer.alloc(arr.length * 4)
+      arr.forEach((c, i) => b.writeUInt32LE(c >>> 0, i * 4))
+      return b.toString('base64')
+    }
+    const main = Array.from({ length: 40 }, (_, i) => [89631139, 13039848, 43096270, 69140098][i % 4])
+    const extra = [45231177, 60800381]
+    const side = [5318639]
+    const ydke = `ydke://${enc(main)}!${enc(extra)}!${enc(side)}!`
+    await page.locator('[data-testid="import-ydke-btn"]').waitFor({ timeout: 6000 })
+    // ① 专用 YDKE 按钮 → 弹出「导入 YDKE 卡组码」
+    await page.locator('[data-testid="import-ydke-btn"]').click()
+    await page.locator('.sheet-head h3', { hasText: '导入 YDKE 卡组码' }).waitFor({ timeout: 4000 })
+    await page.waitForTimeout(350)
+    await shot(page, '03b-import-ydke-390x844')
+    await page.locator('.sheet-head button[aria-label="关闭"]').click()
+    await page.waitForTimeout(250)
+    // ② 在 YDK 输入框中粘贴 ydke:// 卡组码 → 自动识别为 YDKE 并解析预览
+    await page.locator('[data-testid="import-ydk-btn"]').click()
+    await page.locator('[data-testid="import-textarea"]').fill(ydke)
+    await page.waitForTimeout(300)
+    const preview = await page.locator('.sheet').innerText()
+    assert(preview.includes('主卡组 40') && preview.includes('额外 2') && preview.includes('副卡组 1'), `YDKE 解析预览异常：${preview.replace(/\n+/g, ' | ').slice(0, 160)}`)
+    await page.locator('[data-testid="import-confirm-btn"]').click()
+    await page.locator('[data-testid="tab-search"]').waitFor({ timeout: 8000 })
+    await page.waitForTimeout(500)
+    const stats = await page.locator('.deck-stats').innerText()
+    assert(stats.includes('主卡组 40/40–60') && stats.includes('额外 2/15') && stats.includes('副卡组 1/15'), `YDKE 导入后数量异常：${stats.replace(/\n/g, ' ')}`)
+    // ③ 导出 YDKE 卡组码：菜单 → 导出 YDKE 卡组码 → 文本框为 ydke:// 且与导入的卡组码等价（同卡同序）
+    await page.locator('[data-testid="menu-btn"]').click()
+    await page.locator('[data-testid="menu-export-ydke"]').click()
+    const exported = await page.locator('[data-testid="export-textarea"]').inputValue()
+    assert(exported.startsWith('ydke://') && exported.endsWith('!') && exported.split('!').length === 4, `导出 YDKE 格式异常：${exported.slice(0, 40)}`)
+    const dec = (part) => {
+      const b = Buffer.from(part, 'base64')
+      const out = []
+      for (let i = 0; i + 4 <= b.length; i += 4) out.push(b.readUInt32LE(i))
+      return out
+    }
+    const parts = exported.slice('ydke://'.length).split('!')
+    assert(JSON.stringify(dec(parts[0])) === JSON.stringify(main), '导出 YDKE 主卡组与导入不一致')
+    assert(JSON.stringify(dec(parts[1])) === JSON.stringify(extra), '导出 YDKE 额外卡组与导入不一致')
+    assert(JSON.stringify(dec(parts[2])) === JSON.stringify(side), '导出 YDKE 副卡组与导入不一致')
+    await page.locator('.sheet-head button[aria-label="关闭"]').click()
+    await page.waitForTimeout(600) // 等待自动保存
+    return 'ydke:// 卡组码导入（40/2/1）成功，导出结果与导入内容逐卡一致'
+  })
+
   await step('配置练习：自定义 6 张起手（含检索/融合组件）并开始决斗', async () => {
     await page.goto(baseUrl + '/#/practice', { waitUntil: 'domcontentloaded' })
     await page.getByText('＋ 选择卡牌').first().waitFor({ timeout: 10000 })

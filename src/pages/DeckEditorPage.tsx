@@ -29,6 +29,7 @@ import { checkDeck } from '../decks/legality'
 import { getLflist, lflistSummary } from '../decks/lflist'
 import type { Deck, LegalityMode } from '../decks/types'
 import { exportDeckText, exportYdk, type ParsedDeckText } from '../decks/ydk'
+import { exportYdke } from '../decks/ydke'
 import { settingsRepo } from '../storage'
 import {
   ConfirmModal,
@@ -259,7 +260,7 @@ export function DeckEditorPage(props: { deckId: string }) {
   const [menuView, setMenuView] = useState<'main' | 'sort'>('main')
   const [renameOpen, setRenameOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
-  const [importMode, setImportMode] = useState<'ydk' | 'text' | null>(null)
+  const [importMode, setImportMode] = useState<'ydk' | 'text' | 'ydke' | null>(null)
   const [exportData, setExportData] = useState<{ title: string; filename: string; text: string } | null>(null)
   const [rowMenu, setRowMenu] = useState<{ code: number; section: DeckSection } | null>(null)
   const [detailCode, setDetailCode] = useState<number | null>(null)
@@ -581,11 +582,13 @@ export function DeckEditorPage(props: { deckId: string }) {
     toast('已重新排序主卡组')
   }
 
-  const openExport = (kind: 'ydk' | 'text') => {
+  const openExport = (kind: 'ydk' | 'text' | 'ydke') => {
     const cur = deckRef.current ?? deck
     const base = safeFileName(cur.name, 'deck')
     if (kind === 'ydk') {
       setExportData({ title: '导出 YDK', filename: `${base}.ydk`, text: exportYdk(cur, db) })
+    } else if (kind === 'ydke') {
+      setExportData({ title: '导出 YDKE 卡组码', filename: `${base}.ydke.txt`, text: exportYdke(cur) })
     } else {
       setExportData({ title: '导出卡组文本', filename: `${base}.txt`, text: exportDeckText(cur, db) })
     }
@@ -1113,6 +1116,15 @@ export function DeckEditorPage(props: { deckId: string }) {
               <button
                 type="button"
                 className="list-row deck-press"
+                data-testid="menu-import-ydke"
+                onClick={() => {
+                  setMenuOpen(false)
+                  setImportMode('ydke')
+                }}
+              ><span className="grow">导入 YDKE 卡组码（替换当前卡组）</span><span className="mute">›</span></button>
+              <button
+                type="button"
+                className="list-row deck-press"
                 data-testid="menu-export-ydk"
                 onClick={() => openExport('ydk')}
               ><span className="grow">导出 YDK</span><span className="mute">›</span></button>
@@ -1122,6 +1134,12 @@ export function DeckEditorPage(props: { deckId: string }) {
                 data-testid="menu-export-text"
                 onClick={() => openExport('text')}
               ><span className="grow">导出卡组文本</span><span className="mute">›</span></button>
+              <button
+                type="button"
+                className="list-row deck-press"
+                data-testid="menu-export-ydke"
+                onClick={() => openExport('ydke')}
+              ><span className="grow">导出 YDKE 卡组码</span><span className="mute">›</span></button>
             </div>
 
             <div className="section-title" style={{ margin: '6px 2px 0' }}>整理 / 保存 / 练习</div>
