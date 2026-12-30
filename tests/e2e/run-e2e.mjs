@@ -113,6 +113,18 @@ async function waitIdlePrompt(page, timeout = 15000) {
   await page.waitForFunction(() => !document.querySelector('.duel-bottom')?.textContent?.includes('处理中'), null, { timeout })
 }
 
+async function waitPickItem(page, text, timeout = 6000) {
+  const item = page.locator('.pick-panel .pick-item', { hasText: text }).first()
+  try {
+    await item.waitFor({ timeout })
+    return item
+  } catch (e) {
+    const bottom = await page.locator('.duel-bottom').innerText().catch(() => '')
+    const sheet = await page.locator('.sheet').innerText().catch(() => '')
+    throw new Error(`等待候选「${text}」超时。底部面板：${bottom.replace(/\n+/g, ' | ').slice(0, 300)} ｜ 弹层：${sheet.replace(/\n+/g, ' | ').slice(0, 160)}`)
+  }
+}
+
 async function openLogText(page) {
   await page.locator('.duel-top button[aria-label="日志"]').click()
   await page.locator('.sheet .log-list').waitFor({ timeout: 4000 })
@@ -122,14 +134,19 @@ async function openLogText(page) {
   return text
 }
 
-/** 点击操作面板按钮；若随后出现「选择区域」高亮格（魔法/陷阱发动），自动选择第一个合法区域 */
+/** 点击操作面板按钮；若随后出现「选择区域」高亮格（魔法/陷阱发动），自动选择第一个合法区域；若直接进入下一面板则返回 */
 async function clickActionAndPlace(page, label) {
   await clickAction(page, label)
-  await page.waitForTimeout(350)
-  const hl = page.locator('.duel-cell.highlight').first()
-  if (await hl.count()) {
-    await hl.click()
-    await page.waitForTimeout(300)
+  const start = Date.now()
+  while (Date.now() - start < 4000) {
+    const hl = page.locator('.duel-cell.highlight').first()
+    if (await hl.count()) {
+      await hl.click()
+      await page.waitForTimeout(320)
+      return
+    }
+    if (await page.locator('.pick-panel').count()) return
+    await page.waitForTimeout(120)
   }
 }
 
@@ -285,8 +302,7 @@ async function scenarioA(browser) {
     await page.locator('.duel-hand-card .gcard', { hasText: '增援' }).first().click()
     await clickActionAndPlace(page, '发动 增援')
     // 出现候选面板（来自卡组的战士族），点击「元素英雄 羽翼侠」
-    const item = page.locator('.pick-panel .pick-item', { hasText: '元素英雄 羽翼侠' }).first()
-    await item.waitFor({ timeout: 5000 })
+    const item = await waitPickItem(page, '元素英雄 羽翼侠', 5000)
     await page.waitForTimeout(250)
     await shot(page, '08-duel-deck-select-390x844')
     await item.click()
@@ -336,6 +352,29 @@ async function scenarioA(browser) {
     assert(log.includes('特殊召唤'), '日志中缺少特殊召唤记录')
     await shot(page, '10-duel-fused-390x844')
     return '炎之剑士已特殊召唤到额外怪兽区'
+  })
+
+  await step('区域查看器与卡牌详情：查看己方墓地、点按场上通常怪兽查看详情', async () => {
+    // 墓地查看器（底部己方信息栏的「墓」按钮）
+    await page.locator('.duel-player-bar .zone-chip', { hasText: '墓' }).last().click()
+    await page.locator('.sheet').waitFor({ timeout: 3000 })
+    const sheetText = await page.locator('.sheet').innerText()
+    assert(sheetText.includes('墓地'), `墓地查看器标题异常：${sheetText.slice(0, 80)}`)
+    assert(/融合|强欲之壶|增援|岩石巨兵/.test(sheetText), `墓地查看器未列出已使用的卡牌：${sheetText.slice(0, 160)}`)
+    await page.waitForTimeout(300)
+    await shot(page, '09-zone-viewer-grave-390x844')
+    await page.locator('.sheet-head button[aria-label="关闭"]').click()
+    await page.waitForTimeout(250)
+    // 点按场上岩石巨兵（通常怪兽，当回合无可用操作）→ 打开卡牌详情
+    await page.locator('.duel-cell .gcard', { hasText: '岩石巨兵' }).first().click()
+    await page.locator('.sheet').waitFor({ timeout: 3000 })
+    const detail = await page.locator('.sheet').innerText()
+    assert(detail.includes('卡牌详情') && detail.includes('岩石巨兵') && detail.includes('通常'), `卡牌详情内容异常：${detail.slice(0, 120)}`)
+    await page.waitForTimeout(300)
+    await shot(page, '09-card-detail-390x844')
+    await page.locator('.sheet-head button[aria-label="关闭"]').click()
+    await page.waitForTimeout(250)
+    return '墓地查看器列出墓地卡牌；卡牌详情显示类型/属性/攻守与文本'
   })
 
   await step('多视口截图与布局检查（360×800 / 430×932 / 1280×800）', async () => {
@@ -389,8 +428,7 @@ async function scenarioB(browser) {
     await page.locator('.duel-hand-card .gcard', { hasText: '增援' }).first().click()
     await clickActionAndPlace(page, '发动 增援')
     // 进入对方（手坑）的连锁选择面板
-    const ashItem = page.locator('.pick-panel .pick-item', { hasText: '灰流丽' }).first()
-    await ashItem.waitFor({ timeout: 6000 })
+    const ashItem = await waitPickItem(page, '灰流丽', 6000)
     await shot(page, '13-duel-chain-handtrap-390x844')
     await ashItem.click()
     // 灰流丽连锁后，回合玩家若持有速攻魔法（如旋风）会再次获得连锁时点：选择不发动
