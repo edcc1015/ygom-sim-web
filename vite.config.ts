@@ -2,8 +2,18 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { fileURLToPath } from 'node:url'
 
+// 支持部署到子路径（例如 GitHub Pages 项目站点 https://<user>.github.io/<repo>/）：
+// 通过环境变量 BASE_PATH 指定（如 BASE_PATH=/ygom-sim/），默认 '/' 对应站点根路径。
+function normalizeBase(raw: string | undefined): string {
+  if (!raw) return '/'
+  let b = raw.trim()
+  if (!b.startsWith('/')) b = '/' + b
+  if (!b.endsWith('/')) b += '/'
+  return b
+}
+
 export default defineConfig({
-  base: '/',
+  base: normalizeBase(process.env.BASE_PATH),
   plugins: [react()],
   resolve: {
     alias: {

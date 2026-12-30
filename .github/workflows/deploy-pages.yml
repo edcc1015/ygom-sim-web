@@ -1,0 +1,100 @@
+# 自动构建并部署到 GitHub Pages（纯静态站点 + Service Worker / PWA）。
+# 使用方式：把仓库推送到 GitHub → Settings → Pages → Build and deployment → Source 选择「GitHub Actions」→ 推送 main 分支或手动触发本工作流。
+# 说明：
+#  - 仓库默认分支不是 main 时，请同步修改下方 branches。
+#  - 项目站点（https://<user>.github.io/<repo>/）会自动以 /<repo>/ 作为 base 构建；用户站点（仓库名 <user>.github.io）使用根路径。
+#    如需自定义 base，可在仓库 Variables 中设置 PAGES_BASE_PATH（例如 /ygom-sim/）。
+#  - 卡牌数据、脚本包与卡图不在仓库中（见 .gitignore），由本工作流按固定上游提交拉取/生成并缓存，最终产物约 350MB（GitHub Pages 站点上限 1GB）。
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install Pillow (卡图压缩需要)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-pil
+
+      - name: Cache upstream data & card images
+        uses: actions/cache@v4
+        with:
+          path: |
+            downloads
+            vendor
+            public/cards
+          key: vendor-images-${{ hashFiles('scripts/pinned-sources.mjs', 'scripts/fetch-card-images.py') }}
+          restore-keys: |
+            vendor-images-
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Fetch pinned upstream data & build compact data
+        run: |
+          bash scripts/fetch-vendor.sh
+          node scripts/build-data.mjs
+
+      - name: Run unit & integration tests
+        run: npx vitest run
+
+      - name: Fetch card images (简体中文卡面 → WebP, 可断点续传)
+        run: python3 scripts/fetch-card-images.py --concurrency 32
+
+      - name: Compute base path
+        id: base
+        run: |
+          if [ -n "${{ vars.PAGES_BASE_PATH }}" ]; then
+            echo "value=${{ vars.PAGES_BASE_PATH }}" >> "$GITHUB_OUTPUT"
+          elif [[ "${{ github.event.repository.name }}" == *.github.io ]]; then
+            echo "value=/" >> "$GITHUB_OUTPUT"
+          else
+            echo "value=/${{ github.event.repository.name }}/" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build static site (base: ${{ steps.base.outputs.value }})
+        env:
+          BASE_PATH: ${{ steps.base.outputs.value }}
+        run: npm run build
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

@@ -16,6 +16,14 @@ fs.mkdirSync(SHOTS, { recursive: true })
 fs.mkdirSync(REPORTS, { recursive: true })
 
 const PORT = Number(process.env.E2E_PORT ?? 4318)
+// E2E_BASE_PATH：以子路径方式构建/预览（验证 GitHub Pages 等子路径部署，如 E2E_BASE_PATH=/ygom-sim/ 配合 BASE_PATH=/ygom-sim/ npm run build）
+const BASE_PATH = (() => {
+  const raw = (process.env.E2E_BASE_PATH ?? '').trim()
+  if (!raw) return ''
+  let b = raw.startsWith('/') ? raw : `/${raw}`
+  if (!b.endsWith('/')) b += '/'
+  return b === '/' ? '' : b.slice(0, -1)
+})()
 let baseUrl = process.env.E2E_BASE_URL ?? ''
 const results = []
 const startedAt = Date.now()
@@ -57,11 +65,14 @@ async function startPreview() {
   const dist = path.join(ROOT, 'dist')
   if (!fs.existsSync(path.join(dist, 'index.html'))) throw new Error('未找到 dist/index.html，请先运行 npm run build')
   const viteBin = path.join(ROOT, 'node_modules/.bin/vite')
-  const proc = spawn(viteBin, ['preview', '--outDir', 'dist', '--port', String(PORT), '--host', '127.0.0.1', '--strictPort'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] })
+  const proc = spawn(viteBin, ['preview', '--outDir', 'dist', '--port', String(PORT), '--host', '127.0.0.1', '--strictPort'], {
+    cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, BASE_PATH: BASE_PATH ? `${BASE_PATH}/` : '/' },
+  })
   let out = ''
   proc.stdout.on('data', (d) => { out += String(d) })
   proc.stderr.on('data', (d) => { out += String(d) })
-  baseUrl = `http://127.0.0.1:${PORT}`
+  baseUrl = `http://127.0.0.1:${PORT}${BASE_PATH}`
   for (let i = 0; i < 60; i++) {
     try {
       const r = await fetch(baseUrl + '/')

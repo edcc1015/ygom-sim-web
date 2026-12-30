@@ -90,7 +90,45 @@ add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" alway
 
 手动配置示例见 `nginx.conf` 文件头部注释。
 
-## 3. Docker 部署
+## 3. GitHub Pages 部署
+
+**可以。** 项目是纯静态站点（Hash 路由，无需服务端重写），Vite `base`、`index.html`、Web App Manifest、Service Worker 均已支持子路径部署（`BASE_PATH` 环境变量），仓库内已附带 GitHub Actions 工作流 `.github/workflows/deploy-pages.yml`。
+
+### 3.1 操作步骤
+
+1. 把仓库推送到 GitHub（仓库名任意，例如 `ygom-sim`）。**卡牌数据、脚本包与卡图不入库**（见 `.gitignore`，仓库仅有源码），由工作流在 CI 中按固定上游提交重新生成。
+2. 打开仓库 **Settings → Pages → Build and deployment → Source**，选择 **GitHub Actions**。
+3. 推送到 `main` 分支，或在 **Actions → Deploy to GitHub Pages → Run workflow** 手动触发（默认分支不是 `main` 时请修改工作流顶部的 `branches`）。
+4. 等待 `build` 与 `deploy` 两个 job 完成，访问：
+   - 项目站点：`https://<用户名>.github.io/<仓库名>/`（工作流自动以 `/<仓库名>/` 作为 base）
+   - 用户站点（仓库名为 `<用户名>.github.io`）：`https://<用户名>.github.io/`（base 为 `/`）
+   - 需要其它 base 时：在仓库 **Settings → Secrets and variables → Actions → Variables** 添加 `PAGES_BASE_PATH`（如 `/ygom-sim/`，以 `/` 开头和结尾）。
+
+### 3.2 工作流做了什么
+
+`npm ci` → `bash scripts/fetch-vendor.sh`（固定提交的 CardScripts / BabelCDB / LFLists / mycard 文本）→ `node scripts/build-data.mjs` → `npx vitest run`（单元/集成回归）→ `python3 scripts/fetch-card-images.py --concurrency 32`（下载并压缩简体中文卡图，可断点续传）→ `BASE_PATH=<base> npm run build`（产物含 `sw.js` 与 `.nojekyll`）→ `actions/upload-pages-artifact` + `actions/deploy-pages`。
+
+工作流用 `actions/cache` 缓存 `downloads/`、`vendor/` 与 `public/cards/`：**首次运行**需下载约 1.5 万张卡图（约 8–12 分钟），之后的构建命中缓存只需几分钟。
+
+### 3.3 本地验证子路径构建
+
+```bash
+BASE_PATH=/ygom-sim/ npm run build
+E2E_BASE_PATH=/ygom-sim E2E_ONLY=C,D node tests/e2e/run-e2e.mjs   # 子路径下小屏决斗 + Service Worker 离线刷新/离线决斗
+npm run build                                                      # 恢复默认根路径构建
+```
+
+已实测：子路径构建下场景 C/D 5 步全部通过（含断网刷新与离线开始决斗）。
+
+### 3.4 限制与注意事项
+
+- **体积**：`dist/` 约 352MB（卡图约 270MB + 数据/脚本/引擎），低于 GitHub Pages 站点 1GB 上限；单文件最大为 `data/scripts.pack`（32MB，低于 100MB 限制）。仓库本身只包含源码，体积很小。
+- **流量**：Pages 对公开站点有约 100GB/月的软性带宽建议。首次冷访问约 12MB（WASM + i18n 文本 + 脚本包 gz；i18n 与脚本包由 Service Worker 缓存后不再重复下载），卡图按需加载（平均约 19KB/张）。个人练习足够；若面向大量用户公开分享请留意。
+- **不想托管卡图**：删除工作流中的 `Fetch card images` 一步并重新部署即可，站点自动回退为占位卡面，产物降到约 80MB，其余功能不变（卡图版权归权利人所有，仅在有权使用时启用）。
+- **无自定义响应头**：Pages 不支持自定义 CSP/HSTS 等响应头；`sw.js` 为静态文件（GitHub Pages 默认 `max-age=600`，客户端每小时 `reg.update()` 检查更新）；离线 / PWA 功能在 HTTPS 下可用。若需要严格的自定义头与缓存策略，请使用 §2 Nginx 或 §4 Docker 部署。
+- **未验证项**：本环境没有 GitHub 远端，未实际推送运行该工作流；已验证的是等价的本地构建命令、子路径产物（`index.html`/`sw.js`/manifest 路径均带 base 前缀）与子路径下的 E2E（含离线）。首次在 GitHub 上运行时请留意 `fetch-card-images.py` 对第三方图源的可达性（若图源不可达，工作流会失败，可暂时移除该步或改为容错）。
+
+## 4. Docker 部署
 
 ```bash
 cp .env.example .env        # 可选：修改 APP_PORT（默认 8080）与构建代理 BUILD_HTTPS_PROXY
@@ -118,7 +156,7 @@ docker compose up -d --build     # 重新构建镜像并滚动替换容器
 - `dist/sw-version.json` 记录了本次构建的缓存版本、数据版本与预缓存文件数，便于部署核对。
 - 站点为纯静态且用户数据保存在浏览器本地；升级不会影响用户的卡组与练习记录（IndexedDB 按数据库名/版本保留）。
 
-## 4. 部署后自检清单
+## 5. 部署后自检清单
 
 1. `curl -I http://<host>/` 返回 200 且包含 `Content-Security-Policy`、`X-Content-Type-Options` 等响应头。
 2. `curl -I http://<host>/wasm/ocgcore.sync.wasm` 的 `Content-Type` 为 `application/wasm`。
@@ -128,7 +166,7 @@ docker compose up -d --build     # 重新构建镜像并滚动替换容器
 6. “设置与数据” → 点击“下载 / 缓存全部离线数据” → 显示“离线数据已就绪 12 / 12 项” → 断网刷新仍可进入离线决斗。
 7. DevTools → Application → Service Workers 中可见 `/sw.js` 为 activated；Cache Storage 中存在 `cts-*` 缓存。
 
-## 5. 故障排查
+## 6. 故障排查
 
 | 现象 | 可能原因与处理 |
 | --- | --- |

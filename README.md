@@ -56,7 +56,7 @@ npm run build      # 复制引擎 wasm、类型检查、vite 构建、生成 dis
 npm run preview    # 本地预览 dist/
 ```
 
-`dist/` 即完整静态站点产物（含 `index.html`、`assets/`、`data/`、`wasm/`、`icons/`、`manifest.webmanifest`、`sw.js`），可直接部署到任意静态服务器。
+`dist/` 即完整静态站点产物（含 `index.html`、`assets/`、`data/`、`wasm/`、`icons/`、`manifest.webmanifest`、`sw.js`），可直接部署到任意静态服务器。支持子路径部署：`BASE_PATH=/ygom-sim/ npm run build`（GitHub Pages 项目站点）；仓库已附带 `.github/workflows/deploy-pages.yml`，推送到 GitHub 并在 Settings → Pages 选择 GitHub Actions 即可发布，详见 `docs/DEPLOYMENT.md` §3。
 
 ### 测试
 
