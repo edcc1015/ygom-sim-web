@@ -77,7 +77,7 @@ jobs:
             echo "value=/${{ github.event.repository.name }}/" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Build static site (base: ${{ steps.base.outputs.value }})
+      - name: "Build static site (base: ${{ steps.base.outputs.value }})"
         env:
           BASE_PATH: ${{ steps.base.outputs.value }}
         run: |
