@@ -25,11 +25,12 @@ if [ ! -f vendor/ygopro-core/ocgapi.cpp ]; then
   (cd vendor/ygopro-core && git init -q && git remote add origin https://github.com/edo9300/ygopro-core.git \
     && git fetch -q --depth 1 origin "$CORE_COMMIT" && git checkout -q FETCH_HEAD)
 fi
-for pair in "cards.cdb|BabelCDB|$BABEL_COMMIT" "zh-CN.cards.cdb|mycard/ygopro-database|$ZH_COMMIT"; do
+for pair in "cards.cdb|ProjectIgnis/BabelCDB|$BABEL_COMMIT" "zh-CN.cards.cdb|mycard/ygopro-database|$ZH_COMMIT"; do
   IFS='|' read -r file repo commit <<<"$pair"
   if [ ! -f "downloads/$file" ]; then
     echo ">> 拉取 $file @ $commit"
-    curl -fsSL "https://raw.githubusercontent.com/$repo/$commit/$([ "$repo" = BabelCDB ] && echo cards.cdb || echo locales/zh-CN/cards.cdb)" -o "downloads/$file"
+    if [ "$file" = "cards.cdb" ]; then repo_path="cards.cdb"; else repo_path="locales/zh-CN/cards.cdb"; fi
+    curl -fsSL "https://raw.githubusercontent.com/$repo/$commit/$repo_path" -o "downloads/$file"
   fi
 done
 for f in zh-CN.strings.conf:zh-CN en-US.strings.conf:en-US; do
