@@ -21,6 +21,7 @@ let loop: DuelLoop | null = null
 let cardsByCode: Map<number, EngineCard> | null = null
 let scripts: ParsedScriptsPack | null = null
 let initPromise: Promise<EngineInitInfo> | null = null
+let lastUrls: { wasm: string; cards: string; scripts: string } | null = null
 
 function progress(phase: EngineProgress['phase'], ratio: number, label: string) {
   ctx.postMessage({ type: 'progress', progress: { phase, ratio, label } })
@@ -132,12 +133,34 @@ ctx.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
   try {
     switch (req.type) {
       case 'init': {
-        if (!initPromise) initPromise = doInit(req.urls)
+        lastUrls = req.urls
+        if (!initPromise) {
+          // 失败后清空，允许用户再次点击「开始练习」重试初始化
+          initPromise = doInit(req.urls).catch((e) => {
+            initPromise = null
+            throw e
+          })
+        }
         const info = await initPromise
         ctx.postMessage({ id: req.id, ok: true, type: 'init', info } satisfies WorkerResponse)
         break
       }
       case 'create': {
+        // 初始化仍在进行（或上次失败后重试）时先等待/重新初始化，避免误报「引擎尚未初始化」
+        if (!host) {
+          if (initPromise) {
+            try { await initPromise } catch { /* 继续尝试重新初始化 */ }
+          }
+          if (!host && lastUrls) {
+            if (!initPromise) {
+              initPromise = doInit(lastUrls).catch((e) => {
+                initPromise = null
+                throw e
+              })
+            }
+            await initPromise
+          }
+        }
         if (!host) throw new Error('引擎尚未初始化')
         if (loop) {
           loop.session.destroy()

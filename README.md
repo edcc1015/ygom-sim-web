@@ -68,7 +68,7 @@ npm run build && npm run test:e2e   # 端到端测试（Playwright + 本机 Chro
 npm run data:check       # 重新生成卡牌数据覆盖率报告 docs/DATA_COVERAGE.md
 ```
 
-最近一次实际运行结果见 `docs/TEST_REPORT.md`（单元/集成 167 项全部通过；E2E 38 步全部通过；截图位于 `docs/screenshots/`）。
+最近一次实际运行结果见 `docs/TEST_REPORT.md`（单元/集成 173 项全部通过；E2E 38 步全部通过；截图位于 `docs/screenshots/`）。
 
 ## 数据资源说明
 

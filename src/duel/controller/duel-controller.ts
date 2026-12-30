@@ -154,7 +154,7 @@ export class DuelController {
         this.syncHistory()
       }
       this.appendLog([{ step: store.step, text: `▸ ${this.playerName(prompt.player)}：${rec.label}`, kind: 'action' }])
-      const decision = await this.client.respond(response)
+      const decision = await this.respondWithRecovery(response)
       await this.applyDecisionLoop(decision)
     } catch (e) {
       store.set({ busy: false, error: e instanceof Error ? e.message : String(e) })
@@ -162,6 +162,32 @@ export class DuelController {
     } finally {
       this.busy = false
       if (useDuelStore.getState().status !== 'error') useDuelStore.getState().set({ busy: false })
+    }
+  }
+
+  /**
+   * 提交响应；若移动端系统在后台回收了 Worker（导致引擎内决斗状态丢失，报「没有进行中的决斗」/「引擎尚未初始化」），
+   * 则用相同配置与种子重建引擎，并按已记录的历史响应快速重放到当前提示后重试本次响应，用户无感继续。
+   */
+  private async respondWithRecovery(response: OcgResponse): Promise<DecisionPayload> {
+    try {
+      return await this.client.respond(response)
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e)
+      if (!/没有进行中的决斗|引擎尚未初始化/.test(msg)) throw e
+      if (!this.config) throw e
+      const initConfig = buildDuelInitConfig(this.config, this.currentSeed())
+      await this.client.destroy().catch(() => undefined)
+      let decision = await this.client.create(initConfig)
+      // 最后一条是本次待重试的响应，重放它之前的历史
+      const prior = this.responses.slice(0, -1)
+      for (let i = 0; i < prior.length; i++) {
+        const rec = prior[i]
+        this.assertMatches(decision, rec, i)
+        decision = await this.client.respond(deserializeResponse(rec.response))
+      }
+      this.appendLog([{ step: decision.step, text: '后台引擎被系统回收，已自动重建并恢复当前对局。', kind: 'system' }])
+      return await this.client.respond(response)
     }
   }
 
