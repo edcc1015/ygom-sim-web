@@ -178,3 +178,38 @@ docker compose up -d --build     # 重新构建镜像并滚动替换容器
 | 更新后仍是旧界面 | `sw.js` 被缓存：确认 `location = /sw.js` 为 `no-cache`；强制刷新或等待 SW 更新（页面每次加载都会注册并定期 `update()`） |
 | 浏览器提示存储空间不足 | 在“设置与数据”清除离线缓存或导出备份后清理站点数据；离线缓存约 17MB（WASM 0.9MB + 数据 17MB） |
 | 构建时 `fetch-vendor.sh` 超时 | 设置 `https_proxy`/`http_proxy` 环境变量或 Docker build args |
+
+## 7. 更新上游数据（新卡 / 新脚本 / 新禁限表）与升级引擎
+
+### 7.1 新卡、新文本、新脚本、新禁限卡表（日常更新）
+
+上游数据源以固定提交号记录在 `scripts/pinned-sources.mjs` 与 `scripts/fetch-vendor.sh` 中（两处需保持一致，脚本会自动同步修改）。
+
+```bash
+export https_proxy=http://<proxy>:<port>   # 如构建机需要代理；可选 GITHUB_TOKEN 提高 API 限额
+node scripts/check-upstream.mjs            # 查看 4 个上游（CardScripts / BabelCDB / LFLists / mycard）当前固定提交 vs 最新提交
+node scripts/check-upstream.mjs --update   # 把落后数据源的固定提交自动写回 pinned-sources.mjs 与 fetch-vendor.sh
+npm run data:update                        # = fetch-vendor.sh（按 .commit 戳记重拉）→ build-data → 补下载新卡卡图 → check-data
+npx vitest run && npm run build && npm run test:e2e
+```
+
+- **卡池范围**：`vendor/BabelCDB/cards.cdb` + 全部 `release-*.cdb`（已正式发售、使用官方卡号但尚未并入主库的卡包，如 `release-betb.cdb`），合并去重后写入 `cards.engine.bin` / i18n；未发售的 `prerelease-*.cdb`（临时卡号）以及 unofficial / rush / skills 数据库不导入。若希望收录未发售卡，可修改 `scripts/build-data.mjs` 中扫描 `release-*.cdb` 的过滤正则（注意临时卡号在正式发售时会变化）。
+- **卡图**：`fetch-card-images.py` 会跳过已存在的卡图，只下载新卡；清单 `card-images.json` 与 `version.json` 的 `dataVersion` 自动更新（Service Worker 随之生成新缓存版本，客户端刷新即生效）。
+- **需要同步更新的地方**（卡牌/脚本数量变化时）：首页断言 `tests/e2e/run-e2e.mjs` 中的「数据库卡牌 / 效果脚本」总数；`README.md`、`docs/TEST_REPORT.md`、`THIRD_PARTY_NOTICES.md` 与 `PLAN.md` 中的数量与提交号；`docs/DATA_COVERAGE.md` 与 `reports/*.json` 由 `npm run data:check` / `images:fetch` 自动重写。
+- **禁限卡表变化**：若新 LFLists 使内置示例卡组合规性变化，`tests/unit/presets.test.ts` 会报错，按需调整 `src/decks/presets.ts`。
+- **只改固定提交并推送也可以**：推送到 `main` 后 GitHub Actions 会自动重新拉取（`vendor/` 缓存按提交哈希隔离）、重建数据、跑单元/集成测试、补下载卡图并用新 base 版本重新部署；但工作流不运行 E2E，建议本地跑一次 `npm run test:e2e` 并先更新数量断言。
+
+### 7.2 升级决斗引擎（ocgcore-wasm）
+
+```bash
+npm view ocgcore-wasm version              # 查看最新版本
+npm install ocgcore-wasm@<新版本>          # 更新依赖（package.json / package-lock.json）
+npm run data:check                         # 用新引擎逐卡加载 13,869 个脚本并执行 initial_effect
+npx vitest run                             # 重点：query-codec / engine-basic / duel-mechanics / timing-mode / controller / worker-recovery / lifecycle-perf
+npm run build && npm run test:e2e
+```
+
+- `scripts/prepare-assets.mjs` 会自动把 `node_modules/ocgcore-wasm/lib/ocgcore.sync.wasm` 复制到 `public/wasm/`，无需手工替换 WASM。
+- 同步更新 `scripts/pinned-sources.mjs` 中 `ocgcore-wasm.version` 与 `coreCommit`（若官方发布说明中的 ygopro-core 提交变化），以及 `THIRD_PARTY_NOTICES.md`。
+- **重点复核项**：`src/duel/protocol/query-codec.ts` 是为绕开 `ocgcore-wasm@0.1.7` 的 `readQuery` 缺陷而写（直接读取 `OcgCoreInternal` 的原始查询导出），见 `docs/PROTOCOL.md` §5；若新版本修复了 `readQuery` 或改变了内部导出/查询格式，需相应调整并用 `tests/unit/query-codec.test.ts` 与集成测试验证。若出现新的请求消息类型，需在 `src/duel/protocol/prompts.ts` / `encoder.ts` / UI 中补充支持。
+- 升级完成后打包构建并推送到 `main`，GitHub Actions 自动部署。

@@ -56,7 +56,9 @@ npm run build      # 复制引擎 wasm、类型检查、vite 构建、生成 dis
 npm run preview    # 本地预览 dist/
 ```
 
-`dist/` 即完整静态站点产物（含 `index.html`、`assets/`、`data/`、`wasm/`、`icons/`、`manifest.webmanifest`、`sw.js`），可直接部署到任意静态服务器。支持子路径部署：`BASE_PATH=/ygom-sim/ npm run build`（GitHub Pages 项目站点）；仓库已附带 `.github/workflows/deploy-pages.yml`，推送到 GitHub 并在 Settings → Pages 选择 GitHub Actions 即可发布，详见 `docs/DEPLOYMENT.md` §3。
+`dist/` 即完整静态站点产物（含 `index.html`、`assets/`、`data/`、`wasm/`、`icons/`、`manifest.webmanifest`、`sw.js`），可直接部署到任意静态服务器。
+
+更新新卡 / 新脚本 / 禁限卡表或升级引擎：`node scripts/check-upstream.mjs [--update]` 检查并更新上游固定提交 → `npm run data:update` 重建数据并补下新卡卡图 → 跑测试 → 推送 `main` 自动部署。完整步骤（含引擎 `ocgcore-wasm` 升级与自研查询解码器复核项）见 `docs/DEPLOYMENT.md` §7。支持子路径部署：`BASE_PATH=/ygom-sim/ npm run build`（GitHub Pages 项目站点）；仓库已附带 `.github/workflows/deploy-pages.yml`，推送到 GitHub 并在 Settings → Pages 选择 GitHub Actions 即可发布，详见 `docs/DEPLOYMENT.md` §3。
 
 ### 测试
 
