@@ -134,19 +134,42 @@ async function openLogText(page) {
   return text
 }
 
-/** 点击操作面板按钮；若随后出现「选择区域」高亮格（魔法/陷阱发动），自动选择第一个合法区域；若直接进入下一面板则返回 */
+/** 点击操作面板按钮；若随后出现「选择区域」高亮格（魔法/陷阱发动），自动选择第一个合法区域并返回；若直接进入其它面板则返回 */
 async function clickActionAndPlace(page, label) {
   await clickAction(page, label)
   const start = Date.now()
-  while (Date.now() - start < 4000) {
+  let sawOtherPanel = false
+  while (Date.now() - start < 8000) {
     const hl = page.locator('.duel-cell.highlight').first()
     if (await hl.count()) {
       await hl.click()
       await page.waitForTimeout(320)
       return
     }
-    if (await page.locator('.pick-panel').count()) return
-    await page.waitForTimeout(120)
+    // 非放置类面板（如连锁、选卡）直接返回；放置提示的 pick-panel 仅包含已选区域提示，不应据此提前返回
+    const pickItems = await page.locator('.pick-panel .pick-item, .pick-panel .btn.primary').count()
+    if (pickItems > 0) { sawOtherPanel = true; return }
+    await page.waitForTimeout(100)
+  }
+  const bottom = await page.locator('.duel-bottom').innerText().catch(() => '')
+  const diag = await page.evaluate(() => ({
+    highlights: document.querySelectorAll('.duel-cell.highlight').length,
+    pickPanels: document.querySelectorAll('.pick-panel').length,
+    cells: Array.from(document.querySelectorAll('.duel-cell')).slice(0, 0).map((e) => e.className),
+  }))
+  throw new Error(`clickActionAndPlace 未找到可放置的高亮格（label=${label}, sawOtherPanel=${sawOtherPanel}）。底部：${bottom.replace(/\n+/g, ' | ').slice(0, 260)} 诊断：${JSON.stringify(diag)}`)
+}
+
+/** 若回合玩家持有速攻魔法等可在自己连锁上响应的卡牌，引擎会给出连锁窗口：选择「不发动（放弃连锁）」直到出现下一步提示 */
+async function passOptionalChains(page) {
+  for (let i = 0; i < 4; i++) {
+    const passBtn = page.locator('.pick-panel .btn', { hasText: '不发动（放弃连锁）' })
+    if (await passBtn.count()) {
+      await passBtn.first().click()
+      await page.waitForTimeout(380)
+      continue
+    }
+    break
   }
 }
 
@@ -291,6 +314,7 @@ async function scenarioA(browser) {
     const before = await page.locator('.duel-hand-card').count()
     await page.locator('.duel-hand-card .gcard', { hasText: '强欲之壶' }).first().click()
     await clickActionAndPlace(page, '发动 强欲之壶')
+    await passOptionalChains(page)
     await page.waitForFunction((n) => document.querySelectorAll('.duel-hand-card').length === n + 1, before, { timeout: 6000 })
     await waitIdlePrompt(page)
     const log = await openLogText(page)
@@ -301,6 +325,7 @@ async function scenarioA(browser) {
   await step('从卡组选择卡牌：增援检索元素英雄 羽翼侠', async () => {
     await page.locator('.duel-hand-card .gcard', { hasText: '增援' }).first().click()
     await clickActionAndPlace(page, '发动 增援')
+    await passOptionalChains(page)
     // 出现候选面板（来自卡组的战士族），点击「元素英雄 羽翼侠」
     const item = await waitPickItem(page, '元素英雄 羽翼侠', 5000)
     await page.waitForTimeout(250)
@@ -316,6 +341,7 @@ async function scenarioA(browser) {
   await step('额外卡组召唤：发动融合，选择融合怪兽与两张素材，融合召唤炎之剑士', async () => {
     await page.locator('.duel-hand-card .gcard', { hasText: '融合' }).first().click()
     await clickActionAndPlace(page, '发动 融合')
+    await passOptionalChains(page)
     // 引擎的融合流程：选择额外卡组的融合怪兽（单选）→ 选择融合素材（选发式多选，完成后点「完成选择」）→ 选择放置区域 → 选择表示形式
     const tried = new Set()
     for (let i = 0; i < 24; i++) {

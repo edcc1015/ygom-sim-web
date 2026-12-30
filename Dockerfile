@@ -7,7 +7,7 @@ WORKDIR /app
 
 # fetch-vendor.sh 需要 curl / tar / git / ca-certificates
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl git tar gzip \
+    && apt-get install -y --no-install-recommends ca-certificates curl git tar gzip python3 python3-pil \
     && rm -rf /var/lib/apt/lists/*
 
 COPY package.json package-lock.json ./
@@ -17,9 +17,11 @@ COPY . .
 
 # 1) 拉取并固定上游数据（CardScripts / BabelCDB / LFLists / mycard 文本 / 引擎参考源码）
 # 2) 生成紧凑二进制卡牌数据、脚本包与禁限卡表
-# 3) 构建静态站点（含 Service Worker）
+# 3) 下载并压缩卡图（第三方社区图源，简体中文卡面 → WebP）；如无使用授权可删除该行，站点将使用占位卡面
+# 4) 构建静态站点（含 Service Worker）
 RUN bash scripts/fetch-vendor.sh \
     && node scripts/build-data.mjs \
+    && python3 scripts/fetch-card-images.py --concurrency 32 \
     && npm run build
 
 # ---------- 运行阶段 ----------

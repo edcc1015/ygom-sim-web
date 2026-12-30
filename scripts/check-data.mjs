@@ -173,6 +173,35 @@ for (const card of [...cards.values()].sort((a, b) => a.code - b.code)) {
 }
 lib.destroyDuel(handle)
 
+// ---------- 卡图覆盖统计（public/cards/<id>.webp + card-images.json，由 scripts/fetch-card-images.py 生成） ----------
+let imageStats = null
+{
+  const manifestPath = P('public/data/card-images.json')
+  if (fs.existsSync(manifestPath)) {
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'))
+    const have = new Set(manifest.codes ?? [])
+    let imageBytes = 0
+    for (const c of have) {
+      const f = P('public/cards', `${c}.webp`)
+      if (fs.existsSync(f)) imageBytes += fs.statSync(f).size
+    }
+    let viaAlias = 0
+    const uncovered = []
+    for (const card of cards.values()) {
+      if (have.has(card.code)) continue
+      let cur = card.alias
+      let ok = false
+      for (let d = 0; d < 6 && cur; d++) {
+        if (have.has(cur)) { ok = true; break }
+        cur = cards.get(cur)?.alias ?? 0
+      }
+      if (ok) viaAlias++
+      else uncovered.push(card.code)
+    }
+    imageStats = { files: have.size, viaAlias, uncovered: uncovered.length, uncoveredSample: uncovered.slice(0, 50), imageBytes, format: manifest.format ?? 'webp', width: manifest.width ?? null }
+  }
+}
+
 const version = JSON.parse(fs.readFileSync(P('public/data/version.json'), 'utf-8'))
 // 主线程读取的本地化文本覆盖率
 const report = {
@@ -191,6 +220,7 @@ const report = {
   orphanScripts: orphanScripts.slice(0, 50),
   invalidIdScripts,
   invalidFileNames,
+  images: imageStats,
   notes: [
     '通常怪兽（无异能的通常怪兽及通常融合/同调等）与衍生物不需要独立脚本，不计入缺失。',
     '带有 alias 的卡牌会沿别名链解析共享的效果脚本。',
@@ -241,6 +271,17 @@ ${report.missingRequired.length === 0 ? '无。' : report.missingRequired.slice(
 ### 无法加载的脚本
 
 ${loadErrors.length === 0 ? '无。' : loadErrors.slice(0, 100).map((e) => `- ${e.code}：${(e.logs[0] ?? '').slice(0, 200)}`).join('\n')}
+
+## 卡图覆盖
+
+${imageStats ? `| 指标 | 数值 |
+| --- | --- |
+| 已下载的卡图文件（public/cards/<id>.${imageStats.format}，宽 ${imageStats.width}px，共 ${(imageStats.imageBytes / 1048576).toFixed(1)} MB） | ${imageStats.files} |
+| 无自有卡图但沿 alias 回退到本体卡图 | ${imageStats.viaAlias} |
+| 无卡图（使用通用占位卡面） | ${imageStats.uncovered}${imageStats.uncovered.length ? `（${imageStats.uncoveredSample.slice(0, 12).join('、')}${imageStats.uncovered > 12 ? ' 等' : ''}）` : ''} |
+| 可显示卡图的卡牌合计 | ${imageStats.files + imageStats.viaAlias} / ${cards.size} |
+
+卡图来自第三方社区图源（MyCard CDN 优先、YGOPRODeck 备用，详见 \`THIRD_PARTY_NOTICES.md\` 与 \`scripts/fetch-card-images.py\`），为简体中文卡面；版权归原作者/权利人所有，仅作为个人练习工具的本地缓存使用。未运行卡图下载脚本或删除 \`public/cards/\` 时，站点自动回退为程序生成的通用占位卡面。` : '当前未生成卡图清单（public/data/card-images.json 不存在），界面全部使用通用占位卡面。运行 `npm run images:fetch` 可下载卡图（需要网络与 Python Pillow）。'}
 
 ## 说明与限制
 

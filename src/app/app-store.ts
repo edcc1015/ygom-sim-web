@@ -37,6 +37,8 @@ export interface AppState {
   db: CardDatabase | null
   lflists: Lflist[]
   version: DataVersionInfo | null
+  /** 本地卡图数量（0 = 仅占位卡面） */
+  imageCount: number
   settings: AppSettings
   settingsLoaded: boolean
   init: () => Promise<void>
@@ -53,6 +55,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   db: null,
   lflists: [],
   version: null,
+  imageCount: 0,
   settings: { ...DEFAULT_SETTINGS },
   settingsLoaded: false,
   init: async () => {
@@ -70,8 +73,8 @@ export const useAppStore = create<AppState>((set, get) => ({
         } catch {
           set({ settingsLoaded: true })
         }
-        const { db, lflists, version } = await loadCardDatabase((p) => set({ progress: p }))
-        set({ db, lflists, version, ready: true, loading: false, progress: { label: '就绪', ratio: 1 } })
+        const { db, lflists, version, imageCount } = await loadCardDatabase((p) => set({ progress: p }))
+        set({ db, lflists, version, imageCount, ready: true, loading: false, progress: { label: '就绪', ratio: 1 } })
         // 记录当前数据版本
         try {
           void settingsRepo.setSetting(SETTING_KEYS.dataVersion, version.dataVersion)

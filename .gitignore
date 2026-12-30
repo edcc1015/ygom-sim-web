@@ -16,3 +16,4 @@ dev-dist/
 /tmp/
 *.tsbuildinfo
 /dist-*/
+/public/cards/

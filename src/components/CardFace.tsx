@@ -1,5 +1,8 @@
-// 通用占位卡面（无授权卡图时使用）：以卡牌类型/属性/名称生成便于辨识的卡面。
+// 卡面渲染：存在本地卡图（public/cards/<id>.webp，中文卡图）时显示真实卡面并保留状态叠加层；
+// 否则以卡牌类型/属性/名称生成通用占位卡面。
+import { useState } from 'react'
 import type { CardDatabase } from '../cards/card-db'
+import { markCardImageLoaded, resolveCardImageUrl, shouldRequestCardImage } from '../cards/card-images'
 import { ATTRIBUTE_LIST, CardType, cardTypeLabel, isMonster, isSpell, isTrap } from '../cards/constants'
 
 export interface CardFaceProps {
@@ -59,6 +62,11 @@ function artGlyph(type: number, attribute: number, faceDown: boolean, name: stri
 
 export function CardFace(props: CardFaceProps) {
   const { db, code, faceDown = false, selectable, activatable, selected, dim, targetable, className = '' } = props
+  const [imgFailed, setImgFailed] = useState(false)
+  const resolvedUrl = faceDown ? null : resolveCardImageUrl(db, code)
+  // 离线状态下不再请求未加载过的卡图（直接显示占位卡面），避免无意义的失败请求
+  const imgUrl = resolvedUrl && shouldRequestCardImage(resolvedUrl) ? resolvedUrl : null
+  const showImg = Boolean(imgUrl) && !imgFailed
   const card = db.get(code)
   const type = props.type ?? card?.type ?? 0
   const name = props.nameOverride ?? (code ? db.name(code) : '未知卡牌')
@@ -70,6 +78,7 @@ export function CardFace(props: CardFaceProps) {
 
   const cls = [
     'gcard', frameClassFor(type, faceDown),
+    showImg ? 'has-img' : '',
     selectable ? 'selectable' : '', activatable ? 'activatable' : '', selected ? 'selected' : '',
     dim ? 'dim' : '', targetable ? 'targetable' : '',
     (props.position !== undefined && (props.position & 0x3) === 0 && !faceDown && monster) ? 'defense' : '',
@@ -98,6 +107,18 @@ export function CardFace(props: CardFaceProps) {
       aria-label={props.ariaLabel ?? `${name}${faceDown ? '（里侧）' : ''}`}
       {...props.handlers}
     >
+      {showImg && (
+        <img
+          className="gc-img"
+          src={imgUrl!}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          draggable={false}
+          onLoad={() => markCardImageLoaded(imgUrl!)}
+          onError={() => setImgFailed(true)}
+        />
+      )}
       <div className="gc-top">
         {isPend && !faceDown && card ? <span className="gc-scale">{card.lscale}/{card.rscale}</span> : null}
         <span className="gc-name">{faceDown ? '里侧表示' : name}</span>

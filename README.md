@@ -2,7 +2,7 @@
 
 移动端竖屏优先的游戏王卡组构筑、起手测试、展开练习与手坑应对训练工具。规则完全由真实的 **OCGCore 11.0**（EDOPro `ygopro-core` 经 `ocgcore-wasm@0.1.7` 编译的 WebAssembly 版本）在 Web Worker 中执行；纯前端静态站点，可离线使用（PWA）。
 
-- **不含任何官方游戏的专有素材**：卡面为程序生成的通用占位卡面；卡牌文本、效果脚本、禁限卡表来自固定版本的开源数据（见 `THIRD_PARTY_NOTICES.md`）。
+- **卡牌文本、效果脚本、禁限卡表来自固定版本的开源数据**；卡图（简体中文卡面，WebP）为可选的本地资源，由下载脚本从第三方社区图源（MyCard CDN 优先、YGOPRODeck 备用）按卡牌 ID 获取并压缩到 `public/cards/`，不随仓库分发；未下载卡图时自动回退为程序生成的通用占位卡面（详见 `THIRD_PARTY_NOTICES.md` 与「卡图」章节）。
 - **全卡池**：`ProjectIgnis/BabelCDB cards.cdb` 的 14,794 张卡牌，13,785 个效果脚本全部随站点分发（打包为单一 `scripts.pack.gz`，约 5.2MB），简体中文文本覆盖 14,792 张（其余 2 条为数据库中的纯 TOKEN 占位条目，回退英文）。
 - **不是“少量测试卡”的演示**：Worker 内为全部脚本与卡牌数据，任选卡牌数据库中的卡组均可运行。数据覆盖率与逐卡初始化校验见 `docs/DATA_COVERAGE.md`。
 
@@ -35,7 +35,12 @@ bash scripts/fetch-vendor.sh
 # 3. 生成站点静态数据资源（public/data/*.bin、scripts.pack.gz、lflists.json、version.json）
 npm run data:build
 
-# 4. 启动开发服务器（http://localhost:5173）
+# 4.（可选，推荐）下载卡图：简体中文卡面 → 压缩为 public/cards/<id>.webp（约 1.5 万张，约 280MB）
+#    需要 Python 3 + Pillow（PIL），并保持上面的代理环境变量；可断点续传、重复运行会跳过已存在的卡图
+#    跳过本步则全部使用通用占位卡面，功能不受影响
+npm run images:fetch
+
+# 5. 启动开发服务器（http://localhost:5173）
 npm run dev
 ```
 
@@ -72,9 +77,23 @@ npm run data:check       # 重新生成卡牌数据覆盖率报告 docs/DATA_COV
 | `lflists.json` | 8 个禁限卡表（OCG / TCG / World / GOAT / Speed / Rush 等） |
 | `scripts.pack.gz` | 13,785 个 Lua 脚本的二进制打包（gzip 后约 5.2MB；Worker 内解压为 32MB 缓冲区按名同步切片） |
 | `version.json` | 数据版本号、上游提交、各文件 SHA-256、计数与体积 |
+| `card-images.json` | 本地卡图清单（`{ version, format:'webp', width, count, codes:[...] }`）；文件不存在时界面使用占位卡面 |
+| `../cards/<id>.webp`（即 `public/cards/`） | 卡图文件（宽 280px WebP，平均约 19KB/张），由 `npm run images:fetch`（`scripts/fetch-card-images.py`）生成，不纳入 Git 仓库；Service Worker 在浏览时按需缓存（`/cards/`），不随安装预缓存 |
 | `wasm/ocgcore.sync.wasm` | 引擎 WASM（来自 `ocgcore-wasm@0.1.7/lib/ocgcore.sync.wasm`） |
 
 更新数据版本：修改 `scripts/pinned-sources.mjs` 与 `scripts/fetch-vendor.sh` 中的固定提交 → 删除 `vendor/`、`downloads/` 后重新拉取 → `npm run data:build` → `npm run data:check` → 重新构建。`version.json` 的 `dataVersion` 变化会导致 Service Worker 生成新的缓存版本并清理旧缓存。
+
+### 卡图（可选资源）
+
+```bash
+export https_proxy=http://<proxy>:<port>     # 如需代理
+npm run images:fetch                          # 可加参数：python3 scripts/fetch-card-images.py --concurrency 32 --width 280 --quality 70 --force
+```
+
+- 脚本按 `public/data/cards.engine.bin` 的卡牌 ID 逐张下载：主图源 `https://cdn.233.momobako.com/ygopro/pics/<id>.jpg`（MyCard 社区 CDN，400×580 简体中文卡面），404 时回退 `https://images.ygoprodeck.com/images/cards_small/<id>.jpg`；随后缩放为宽 280px 的 WebP（质量 70）写入 `public/cards/<id>.webp`，并更新 `public/data/card-images.json` 与 `version.json`（`dataVersion` 随之变化）。
+- 运行结果写入 `reports/card-image-report.json`；`npm run data:check` 会把卡图覆盖统计追加到 `docs/DATA_COVERAGE.md`。
+- 运行时 `src/cards/card-images.ts` 解析卡图：自身 ID 存在卡图则直接使用；否则沿 BabelCDB 的 `alias` 链回溯到有卡图的本体卡；都没有则使用占位卡面。图片解码失败（`onError`）也会回退到占位卡面。
+- 删除 `public/cards/` 或移除 `public/data/card-images.json` 并重新构建，即可完全回到占位卡面模式。卡图版权归原作者/权利人所有，请仅在有权使用的前提下启用。
 
 ## 目录结构
 
@@ -112,7 +131,7 @@ PLAN.md  ARCHITECTURE.md  PROGRESS.md  THIRD_PARTY_NOTICES.md
 ## 已知限制与未验证项（摘要）
 
 - **未在真机/移动浏览器上实测**：自动化与截图均在桌面级 Chromium（headless shell）中模拟移动视口（360×800、390×844、430×932）完成；iOS Safari、Android Chrome、Firefox 的实际运行未验证（代码未使用 JSPI/SharedArrayBuffer 等实验特性，但请以真机测试为准）。Hover 不参与任何必要操作。
-- **卡图**：仅通用占位卡面（无授权卡图）。`src/components/CardFace.tsx` 为卡面渲染入口，可替换为自有卡图适配层。
+- **卡图来源与授权**：卡图由可选脚本从第三方社区图源按卡牌 ID 下载并本地缓存（简体中文卡面），版权归 Konami/集英社等权利人所有；如无相应使用授权，请不要运行 `npm run images:fetch`（站点将使用程序生成的通用占位卡面，功能完全一致）。
 - **卡牌效果覆盖**：全部 13,785 个脚本已由真实引擎逐卡加载并执行 `initial_effect` 校验（14,790/14,794 成功；2 张上游缺脚本：88264978/88264979「真红眼暗钢龙」异画，2 条纯 TOKEN 条目无脚本属正常）；但**未逐卡验证全部 14,794 张卡在每种对局情形下的效果结算**。集成测试覆盖了代表性卡牌与全部召唤方式（详见 `docs/TEST_REPORT.md`）。
 - **未导入 unofficial / rush / skill / pre-errata 脚本**（对应卡牌不在 `cards.cdb` 中）。
 - **重放确定性**：在相同版本/配置/输入下经集成测试与 E2E 验证；若未来脚本使用非确定性来源（如 `os.time`），回退或复盘会在提示不一致时中止并提示。记录跨数据版本重放时给出警告。

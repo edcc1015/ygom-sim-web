@@ -26,7 +26,7 @@ function walk(dir, base = '') {
 
 const files = walk(dist).filter((f) => f !== 'sw.js')
 // 大体积数据（i18n 文本、脚本包）不随安装预缓存，首次使用时按需缓存（cache-first），也可在“设置与数据”页面一键缓存
-const LAZY = [/^data\/cards\.i18n\./, /^data\/scripts\.pack/]
+const LAZY = [/^data\/cards\.i18n\./, /^data\/scripts\.pack/, /^cards\//]
 const shell = files.filter((f) => !LAZY.some((re) => re.test(f))).map((f) => `/${f}`)
 
 let dataVersion = 'dev'
@@ -46,7 +46,7 @@ const sw = `/* 自动生成：scripts/build-sw.mjs —— 请勿手工编辑 dis
 const VERSION = ${JSON.stringify(version)};
 const CACHE = 'cts-' + VERSION;
 const SHELL = ${JSON.stringify(shell, null, 2)};
-const LAZY_PATTERNS = [/^\\/data\\/cards\\.i18n\\./, /^\\/data\\/scripts\\.pack/];
+const LAZY_PATTERNS = [/^\\/data\\/cards\\.i18n\\./, /^\\/data\\/scripts\\.pack/, /^\\/cards\\//];
 
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
@@ -110,7 +110,7 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(navigationHandler(request));
     return;
   }
-  if (LAZY_PATTERNS.some((re) => re.test(url.pathname)) || url.pathname.startsWith('/wasm/') || url.pathname.startsWith('/data/') || url.pathname.startsWith('/assets/') || url.pathname.startsWith('/icons/')) {
+  if (LAZY_PATTERNS.some((re) => re.test(url.pathname)) || url.pathname.startsWith('/cards/') || url.pathname.startsWith('/wasm/') || url.pathname.startsWith('/data/') || url.pathname.startsWith('/assets/') || url.pathname.startsWith('/icons/')) {
     event.respondWith(cacheFirst(request));
   }
 });

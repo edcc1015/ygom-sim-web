@@ -315,6 +315,20 @@ ul { margin: 0; padding: 0; list-style: none; }
 .gcard .gc-badge.ctrl { top: 16px; left: 2px; background: #ef4444; color: #fff; }
 .gcard .gc-badge.info { top: 16px; left: 2px; background: #eab308; color: #2a1c00; }
 
+/* 真实卡图（本地中文卡面）：铺满卡框；文字层保留在 DOM 中（辅助技术与测试可读）但视觉隐藏 */
+.gcard.has-img { background: #0d1526; }
+.gcard.has-img .gc-img {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  object-fit: cover; object-position: center; display: block;
+  pointer-events: none; -webkit-user-drag: none; user-select: none;
+}
+.gcard.has-img .gc-top, .gcard.has-img .gc-art, .gcard.has-img .gc-stat {
+  position: absolute; width: 1px; height: 1px; margin: 0; padding: 0;
+  overflow: hidden; opacity: 0; pointer-events: none; clip-path: inset(50%);
+}
+/* 有卡图时，攻守/等级已印在卡图上，选中与可发动的高亮仍然可见 */
+.gcard.has-img.exhausted { filter: saturate(0.7) brightness(0.85); }
+
 /* 卡框配色（参考卡牌大类） */
 .gcard.f-normal { border-color: #c8b273; background: linear-gradient(180deg, #7a6a3a, #4d4224); }
 .gcard.f-effect { border-color: #d98b3c; background: linear-gradient(180deg, #8a4f1e, #57300f); }

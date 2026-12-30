@@ -9,6 +9,7 @@ docs/screenshots
 downloads
 vendor
 public/data
+public/cards
 public/scripts
 public/wasm
 *.log

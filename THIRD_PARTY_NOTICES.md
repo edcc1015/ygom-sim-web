@@ -42,10 +42,20 @@
 - 每条卡牌的文本字段在构建期整理为紧凑二进制（`cards.i18n.*.bin`），未修改文本内容。
 - 卡牌覆盖率与脚本一致性检查结果见 `docs/DATA_COVERAGE.md`（由 `npm run data:check` 生成）。
 
+## 3.1 卡牌卡图（可选本地资源，不随仓库分发）
+
+| 项目 | 说明 |
+| --- | --- |
+| 来源 | 下载脚本 `scripts/fetch-card-images.py` 优先请求 MyCard 社区 CDN `https://cdn.233.momobako.com/ygopro/pics/<卡牌ID>.jpg`（400×580 简体中文卡面），该图源无此卡时回退 `https://images.ygoprodeck.com/images/cards_small/<卡牌ID>.jpg`（YGOPRODeck 社区 API 小图） |
+| 存储 | 缩放为宽 280px 的 WebP（质量 70）保存在 `public/cards/<id>.webp`，清单写入 `public/data/card-images.json`；不纳入 Git 仓库，需构建者自行运行 `npm run images:fetch` 获取 |
+| 权利归属 | 卡牌图像与卡面设计版权归 Konami / 集英社等原权利人所有。本仓库不包含、不分发任何卡图文件；下载脚本仅按卡牌 ID 从公开的第三方社区图源获取，供使用者在本机个人练习工具中缓存使用 |
+| 使用条件 | 仅在你拥有相应使用授权或符合当地法律与图源条款的前提下运行下载脚本；不删除 `public/cards/` 或移除 `public/data/card-images.json` 时，站点自动使用程序生成的通用占位卡面，所有规则/训练功能不受影响 |
+| 离线缓存 | 浏览时由 Service Worker 按需缓存（`/cards/`，不随安装预缓存）；清除站点数据或“清除离线缓存”会一并清除 |
+
 ## 4. 未使用 / 未导入的资源
 
 - `CardScripts` 的 `unofficial/`（动漫/漫画/游戏原创卡，5,528 个）、`rush/`、`skill/`、`goat/`、`pre-errata/` 脚本未导入；对应卡牌不在 `BabelCDB/cards.cdb` 中。
-- 未接入任何官方卡图、卡背、音乐或客户端素材。卡图适配层（`src/components/CardFace.tsx` 占位卡面）可替换为用户自行提供且拥有使用权的卡图资源。
+- 不包含任何官方游戏客户端素材（客户端代码、卡背、音乐等）；卡图仅作为可选的第三方社区图源本地缓存（见 §3.1），默认不随项目分发。
 - 不使用任何在线 API；运行时不向任何第三方发送数据。
 
 ## 5. 已知的引擎/绑定层注意事项（非修改，仅如实记录）

@@ -1,6 +1,6 @@
 # 卡牌数据覆盖率报告
 
-> 本报告由 `npm run data:check` 自动生成于 2026-12-30T03:27:25.343Z，请勿手工编辑。
+> 本报告由 `npm run data:check` 自动生成于 2026-12-30T04:26:35.400Z，请勿手工编辑。
 
 ## 版本基线
 
@@ -12,7 +12,7 @@
 | 中文文本 | mycard/ygopro-database zh-CN @ `5ee2250ef1` | 见仓库说明 |
 | 禁限卡表 | ProjectIgnis/LFLists @ `336ec7e282` | 见仓库说明 |
 
-数据版本标识：`d61525fccfe5b`
+数据版本标识：`d439939849c5d`
 
 ## 统计结果
 
@@ -40,6 +40,17 @@
 
 - 88264978：0:"CallCardFunction"(c88264978.initial_effect): attempt to call an error function
 - 88264979：0:"CallCardFunction"(c88264979.initial_effect): attempt to call an error function
+
+## 卡图覆盖
+
+| 指标 | 数值 |
+| --- | --- |
+| 已下载的卡图文件（public/cards/<id>.webp，宽 280px，共 270.6 MB） | 14769 |
+| 无自有卡图但沿 alias 回退到本体卡图 | 23 |
+| 无卡图（使用通用占位卡面） | 2 |
+| 可显示卡图的卡牌合计 | 14792 / 14794 |
+
+卡图来自第三方社区图源（MyCard CDN 优先、YGOPRODeck 备用，详见 `THIRD_PARTY_NOTICES.md` 与 `scripts/fetch-card-images.py`），为简体中文卡面；版权归原作者/权利人所有，仅作为个人练习工具的本地缓存使用。未运行卡图下载脚本或删除 `public/cards/` 时，站点自动回退为程序生成的通用占位卡面。
 
 ## 说明与限制
 

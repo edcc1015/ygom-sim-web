@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-30T03:27:25.343Z",
-  "dataVersion": "d61525fccfe5b",
+  "generatedAt": "2026-12-30T04:26:35.400Z",
+  "dataVersion": "d439939849c5d",
   "sources": {
     "BabelCDB": "a40b0ef4e1f25bb527fff533e9563fbfb8863a59",
     "CardScripts": "6812e76928dc2e89c6dc471b0e69e57d4523c0f1",
@@ -114,6 +114,18 @@
   ],
   "invalidIdScripts": [],
   "invalidFileNames": [],
+  "images": {
+    "files": 14769,
+    "viaAlias": 23,
+    "uncovered": 2,
+    "uncoveredSample": [
+      10000110,
+      10000120
+    ],
+    "imageBytes": 283711904,
+    "format": "webp",
+    "width": 280
+  },
   "notes": [
     "通常怪兽（无异能的通常怪兽及通常融合/同调等）与衍生物不需要独立脚本，不计入缺失。",
     "带有 alias 的卡牌会沿别名链解析共享的效果脚本。",

@@ -15,7 +15,8 @@
     "test:e2e": "node tests/e2e/run-e2e.mjs",
     "data:fetch": "bash scripts/fetch-vendor.sh",
     "data:build": "node scripts/build-data.mjs",
-    "data:check": "node scripts/check-data.mjs"
+    "data:check": "node scripts/check-data.mjs",
+    "images:fetch": "python3 scripts/fetch-card-images.py"
   },
   "dependencies": {
     "ocgcore-wasm": "^0.1.7",

@@ -2,6 +2,7 @@
 import { parseEngineCards } from '../cards/binary'
 import { CardDatabase, type StringsData } from '../cards/card-db'
 import { loadLflists } from '../decks/lflist'
+import { setCardImageManifest } from '../cards/card-images'
 import type { Lflist } from '../decks/types'
 
 export interface DataVersionInfo {
@@ -17,6 +18,8 @@ export interface LoadedData {
   db: CardDatabase
   lflists: Lflist[]
   version: DataVersionInfo
+  /** 本地卡图清单包含的卡牌数量（0 表示无卡图，使用占位卡面） */
+  imageCount: number
 }
 
 export type LoadProgress = { label: string; ratio: number }
@@ -38,7 +41,7 @@ async function fetchBuffer(url: string): Promise<ArrayBuffer> {
 }
 
 export async function loadCardDatabase(onProgress?: (p: LoadProgress) => void): Promise<LoadedData> {
-  const steps = 7
+  const steps = 8
   let done = 0
   const tick = (label: string) => {
     done++
@@ -63,6 +66,20 @@ export async function loadCardDatabase(onProgress?: (p: LoadProgress) => void): 
   const lflists = loadLflists(lflistsRaw)
   tick('构建卡牌索引')
   const db = new CardDatabase({ cards, i18nZh, i18nEn, stringsZh, stringsEn })
+  // 卡图清单（可选资源）：不存在或加载失败时静默回退为占位卡面
+  let imageCount = 0
+  try {
+    const imgManifest = await fetchJson<{ codes?: number[] }>(dataUrl('card-images.json'))
+    if (Array.isArray(imgManifest?.codes)) {
+      setCardImageManifest(imgManifest.codes)
+      imageCount = imgManifest.codes.length
+    } else {
+      setCardImageManifest(null)
+    }
+  } catch {
+    setCardImageManifest(null)
+  }
+  tick('载入卡图清单')
   onProgress?.({ label: '卡牌数据就绪', ratio: 1 })
-  return { db, lflists, version }
+  return { db, lflists, version, imageCount }
 }
