@@ -65,7 +65,7 @@ export function ZoneViewerSheet(props: {
                   >
                     <button
                       className={`mini ${selectable ? 'sel' : ''}`}
-                      style={{ width: 36, height: 50, padding: 0, border: '1px solid var(--line)', borderRadius: 4, overflow: 'hidden', background: 'transparent', outline: selectable ? '2px solid var(--accent)' : 'none' }}
+                      style={{ position: 'relative', width: 36, height: 50, padding: 0, border: '1px solid var(--line)', borderRadius: 4, overflow: 'hidden', background: 'transparent', outline: selectable ? '2px solid var(--accent)' : 'none' }}
                       aria-label={props.db.name(inst.code)}
                       onClick={() => props.onTapCard(inst, kind)}
                       onContextMenu={(e) => { e.preventDefault(); props.onLongPressCard(inst) }}

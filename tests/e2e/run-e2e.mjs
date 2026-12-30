@@ -376,6 +376,21 @@ async function scenarioA(browser) {
 
   await step('效果发动：发动强欲之壶抽 2 张卡', async () => {
     const before = await page.locator('.duel-hand-card').count()
+    // 可发动的卡牌：金色描边 + 呼吸动画 + 环绕荧光粒子（.gc-aura）
+    const potCard = page.locator('.duel-hand-card .gcard.activatable', { hasText: '强欲之壶' }).first()
+    await potCard.waitFor({ timeout: 4000 })
+    const auraInfo = await potCard.evaluate((el) => {
+      const aura = el.parentElement?.querySelector('.gc-aura')
+      const mote = aura?.querySelector('i')
+      const cs = mote ? getComputedStyle(mote) : null
+      const cardCs = getComputedStyle(el)
+      return { hasAura: Boolean(aura), motes: aura ? aura.querySelectorAll('i').length : 0, moteAnim: cs?.animationName ?? '', outlineWidth: cardCs.outlineWidth, cardAnim: cardCs.animationName }
+    })
+    assert(auraInfo.hasAura && auraInfo.motes >= 8, `可发动卡牌应带荧光粒子光环：${JSON.stringify(auraInfo)}`)
+    assert(auraInfo.moteAnim.includes('aura-mote') && auraInfo.cardAnim.includes('activatable-pulse'), `荧光粒子/描边呼吸动画未生效：${JSON.stringify(auraInfo)}`)
+    assert(parseFloat(auraInfo.outlineWidth) >= 2, `可发动卡牌金色描边异常：${auraInfo.outlineWidth}`)
+    await page.waitForTimeout(250)
+    await shot(page, '20c-activatable-aura-390x844')
     await page.locator('.duel-hand-card .gcard', { hasText: '强欲之壶' }).first().click()
     await clickActionAndPlace(page, '发动 强欲之壶')
     await passOptionalChains(page)
@@ -950,13 +965,13 @@ async function scenarioG(browser) {
     await page.getByText('＋ 选择卡牌').first().waitFor({ timeout: 12000 })
     await page.waitForTimeout(500)
     const handRow = page.locator('.row.between', { hasText: '初始手牌张数' })
-    for (let i = 0; i < 3; i++) { await handRow.locator('.stepper button').first().click(); await page.waitForTimeout(80) }
-    await addCustomCards(page, [81439173, 13039848])
+    for (let i = 0; i < 2; i++) { await handRow.locator('.stepper button').first().click(); await page.waitForTimeout(80) }
+    await addCustomCards(page, [81439173, 13039848, 13039848])
     await page.locator('.page-footer .btn.primary').click()
     await page.locator('.duel-page').waitFor({ timeout: 40000 })
     await page.locator('.duel-hand-card').first().waitFor({ timeout: 15000 })
     await waitIdlePrompt(page)
-    assert((await page.locator('.duel-hand-card').count()) === 2, '起手应为 2 张')
+    assert((await page.locator('.duel-hand-card').count()) === 3, '起手应为 3 张')
   })
   await step('通常召唤岩石巨兵：场上显示等级徽标（等级图标 + 数字）与攻击力/守备力', async () => {
     await page.locator('.duel-hand-card .gcard', { hasText: '岩石巨兵' }).first().click()
@@ -974,8 +989,67 @@ async function scenarioG(browser) {
     assert(stats.includes('攻1300') && stats.includes('守2000'), `攻守叠加层异常：${stats}`)
     // 手牌不显示场上叠加层
     assert((await page.locator('.duel-hand-card .gc-field-overlay').count()) === 0, '手牌不应显示场上攻守叠加层')
+    // 场地区域布局：场地卡槽位于中间行（两侧），后场 5 格与怪兽 5 格严格对齐，回合提示条紧凑
+    const layout = await page.evaluate(() => {
+      const rows = Array.from(document.querySelectorAll('.duel-board > .zone-row'))
+      const mine = rows[rows.length - 2]
+      const mySz = rows[rows.length - 1]
+      const m = Array.from(mine.children).map((c) => c.getBoundingClientRect())
+      const s2 = Array.from(mySz.children).map((c) => c.getBoundingClientRect())
+      const emu = document.querySelector('.emu-row')
+      const chip = document.querySelector('.emu-row .phase-chip').getBoundingClientRect()
+      return {
+        mCount: m.length, sCount: s2.length,
+        aligned: m.length === 5 && s2.length === 5 && m.every((r, i) => Math.abs(r.left - s2[i].left) <= 1 && Math.abs(r.width - s2[i].width) <= 1),
+        fzoneCells: emu.querySelectorAll('.duel-cell.fzone-cell').length,
+        emzCells: emu.querySelectorAll('.duel-cell.emz').length,
+        backRows: document.querySelectorAll('.zone-row.back').length,
+        chipWidth: chip.width, chipHeight: chip.height,
+        boardW: document.querySelector('.duel-board').getBoundingClientRect().width,
+      }
+    })
+    assert(layout.aligned && layout.mCount === 5 && layout.sCount === 5, `后场 5 格应与怪兽 5 格对齐：${JSON.stringify(layout)}`)
+    assert(layout.fzoneCells === 2 && layout.emzCells === 2 && layout.backRows === 0, `场地卡槽应在中间行：${JSON.stringify(layout)}`)
+    assert(layout.chipWidth <= layout.boardW * 0.42 && layout.chipHeight <= 60, `回合提示条应保持紧凑：${JSON.stringify(layout)}`)
+    // 结束回合，待被动对手自动结束后回到我方第 3 回合，再盖放第二只岩石巨兵（里侧守备表示）
+    await page.locator('.duel-bottom .duel-action-row .btn', { hasText: '结束回合' }).first().click()
+    await page.waitForFunction(() => document.querySelector('.duel-top')?.textContent?.includes('第 3 回合'), null, { timeout: 20000 })
+    await waitIdlePrompt(page)
+    await page.locator('.duel-hand-card .gcard', { hasText: '岩石巨兵' }).first().click()
+    await clickAction(page, '盖放 岩石巨兵')
+    await page.locator('.duel-cell.highlight').first().waitFor({ timeout: 5000 })
+    await page.locator('.duel-cell.highlight').first().click()
+    const setCard = page.locator('.duel-cell .gcard.defense').first()
+    await setCard.waitFor({ timeout: 6000 })
+    await waitIdlePrompt(page)
+    const defBadge = setCard.locator('[data-testid="defense-badge"]')
+    assert((await defBadge.count()) === 1 && (await defBadge.innerText()).includes('守'), '守备表示的盖卡应显示「守」徽标')
+    const defStyle = await setCard.evaluate((el) => { const cs = getComputedStyle(el); return { border: cs.borderColor, shadow: cs.boxShadow } })
+    assert(/96, 165, 250|59, 130, 246|rgb\(96/.test(defStyle.border + defStyle.shadow) || defStyle.border.includes('96'), `守备表示应有蓝色描边：${JSON.stringify(defStyle)}`)
     await page.waitForTimeout(300)
     await shot(page, '25-field-stats-390x844')
+  })
+  await step('变更表示形式为表侧守备：卡图横向（旋转 90°）展示 + 蓝色「守」徽标', async () => {
+    await page.locator('.duel-cell .gcard:not(.defense)', { hasText: '岩石巨兵' }).first().click()
+    await clickAction(page, '变更表示形式 岩石巨兵')
+    // 攻击 → 守备只有守备一种合法形式，引擎直接结算并变更表示形式
+    const atkDef = page.locator('.duel-cell .gcard.field-stats.defense:not(.f-facedown)', { hasText: '岩石巨兵' }).first()
+    await atkDef.waitFor({ timeout: 6000 })
+    await waitIdlePrompt(page)
+    const badge = atkDef.locator('[data-testid="defense-badge"]')
+    assert((await badge.count()) === 1 && (await badge.innerText()).includes('守'), '表侧守备怪兽应显示「守」徽标')
+    // 等待卡图加载并套用横向旋转（.has-img）
+    await atkDef.locator('img.gc-img').waitFor({ timeout: 5000 })
+    await page.waitForFunction(() => document.querySelector('.duel-cell .gcard.field-stats.defense:not(.f-facedown)')?.classList.contains('has-img'), null, { timeout: 5000 }).catch(() => undefined)
+    const rot = await atkDef.locator('img.gc-img').evaluate((el) => getComputedStyle(el).transform)
+    // rotate(90deg) 的矩阵为 matrix(0, 1.24, -1.24, 0, ...) 形式（a≈0、b>0）
+    const m = /matrix\(([^)]+)\)/.exec(rot)
+    assert(m && Math.abs(parseFloat(m[1])) < 0.05 && parseFloat(m[1].split(',')[1]) > 0.5, `表侧守备怪兽卡图应旋转 90° 横向展示：${rot}`)
+    // 等级与攻守叠加层仍保持正向可读
+    const lvText = (await atkDef.locator('[data-testid="field-level"]').innerText()).trim()
+    assert(lvText === '3', `守备表示仍应显示等级 3：${lvText}`)
+    await page.waitForTimeout(300)
+    await shot(page, '25d-defense-faceup-390x844')
   })
   await step('发动愚蠢的埋葬：把成长的鳞茎送去墓地 → 墓地按钮高亮、提示墓地可发动、查看器标记「可发动」', async () => {
     await page.locator('.duel-hand-card .gcard', { hasText: '愚蠢的埋葬' }).first().click()
@@ -1067,7 +1141,9 @@ try {
   console.log('使用浏览器：', exe ?? '（Playwright 默认）')
   browser = await chromium.launch({ executablePath: exe, args: ['--no-sandbox', '--disable-dev-shm-usage', '--autoplay-policy=no-user-gesture-required'] })
   console.log('测试地址：', baseUrl)
+  const only = process.env.E2E_ONLY ? process.env.E2E_ONLY.toUpperCase().split(',') : null
   for (const sc of [scenarioA, scenarioB, scenarioC, scenarioD, scenarioE, scenarioF, scenarioG]) {
+    if (only && !only.includes(sc.name.slice(-1).toUpperCase())) continue
     try {
       await sc(browser)
     } catch (e) {

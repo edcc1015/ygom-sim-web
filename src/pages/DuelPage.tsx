@@ -433,16 +433,9 @@ export function DuelPage() {
         </div>
       )
     }
-    // 魔陷行：场地格 + 5 个魔陷格（0 与 4 同时为灵摆区）
-    const fzone = snapshot.players[seat].fzone
-    const fPlace: Place = { player: seat, location: OcgLocation.SZONE, sequence: 5 }
-    const fValid = placeValid(fPlace)
-    const fChosen = placeKeySet.has(`${fPlace.player}:${fPlace.location}:${fPlace.sequence}`)
-    const cells = (
-      <>
-        <div className={cellClass('', fValid, fChosen)} onClick={!fzone && fValid ? () => handlePlaceTap(fPlace) : undefined}>
-          {fzone ? renderFieldCard(fzone) : <span className="cell-tag fz">{fValid ? '放置场地' : '场地'}</span>}
-        </div>
+    // 魔陷行：5 个魔陷格（0 与 4 同时为灵摆区），与怪兽行 5 列严格对齐；场地卡槽移至中间行
+    return (
+      <div className={`zone-row ${seat === topSeat ? 'opp-row' : ''}`}>
         {[0, 1, 2, 3, 4].map((seq) => {
           const inst = snapshot.players[seat].szone[seq]
           const pl: Place = { player: seat, location: OcgLocation.SZONE, sequence: seq }
@@ -455,9 +448,20 @@ export function DuelPage() {
             </div>
           )
         })}
-      </>
+      </div>
     )
-    return <div className={`zone-row back ${seat === topSeat ? 'opp-row' : ''}`}>{cells}</div>
+  }
+
+  const renderFieldZone = (seat: Seat) => {
+    const fzone = snapshot.players[seat].fzone
+    const fPlace: Place = { player: seat, location: OcgLocation.SZONE, sequence: 5 }
+    const fValid = placeValid(fPlace)
+    const fChosen = placeKeySet.has(`${fPlace.player}:${fPlace.location}:${fPlace.sequence}`)
+    return (
+      <div key={`fz-${seat}`} className={cellClass('fzone-cell', fValid, fChosen)} onClick={!fzone && fValid ? () => handlePlaceTap(fPlace) : undefined}>
+        {fzone ? renderFieldCard(fzone) : <span className="cell-tag fz">{fValid ? '放置场地' : '场地'}</span>}
+      </div>
+    )
   }
 
   const renderEmzone = () => {
@@ -467,7 +471,7 @@ export function DuelPage() {
       const valid = placeValid(pl)
       const chosen = placeKeySet.has(`${pl.player}:${pl.location}:${pl.sequence}`)
       return (
-        <div key={idx} className={cellClass('', valid, chosen)} onClick={!inst && valid ? () => handlePlaceTap(pl) : undefined}>
+        <div key={idx} className={cellClass('emz', valid, chosen)} onClick={!inst && valid ? () => handlePlaceTap(pl) : undefined}>
           {inst ? renderFieldCard(inst) : <span className="cell-tag em">{valid ? '放置额外怪兽' : '额外怪兽区'}</span>}
         </div>
       )
@@ -475,6 +479,7 @@ export function DuelPage() {
     const activeChain = snapshot.chain.length > 0 ? snapshot.chain[snapshot.chain.length - 1] : null
     return (
       <div className="emu-row">
+        {renderFieldZone(topSeat)}
         {cells[0]}
         <div className={`phase-chip ${turnPlayer === mySeat ? 'my-turn' : 'opp-turn'}`} data-testid="phase-chip" data-turn={turnPlayer === mySeat ? 'me' : 'opp'}>
           <span className="pc-owner">{turnPlayer === mySeat ? '我方回合' : '对方回合'} · 第 {snapshot.turn} 回合</span>
@@ -482,6 +487,7 @@ export function DuelPage() {
           {activeChain ? <span className="ch">连锁 {snapshot.chain.length}：{db.name(activeChain.code)}</span> : null}
         </div>
         {cells[1]}
+        {renderFieldZone(mySeat)}
       </div>
     )
   }
