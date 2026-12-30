@@ -460,6 +460,8 @@ export function DeckImportSheet(props: DeckImportSheetProps) {
                 const content = await file.text()
                 setText(content)
                 setFileName(file.name.replace(/\.[^.]+$/, '').trim())
+                // 清空文件框，便于再次选择同一个文件时仍能触发 change
+                input.value = ''
               } catch {
                 toast('读取文件失败', true)
               }

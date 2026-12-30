@@ -1,7 +1,13 @@
 /* 卡组管理 / 卡组编辑器补充样式（仅补充 app.css 未覆盖的按压反馈与窄屏细节） */
 
-/* 统计条内的 chip 不参与压缩，超出时由容器横向滚动 */
+/* 统计条内的 chip 不参与压缩；窄屏放不下时换行，保证合法性状态始终可见 */
 .deck-stats > * { flex: none; }
+.deck-stats.deck-stats-wrap { flex-wrap: wrap; overflow-x: visible; row-gap: 6px; }
+
+/* 编辑器分节标签：略微收紧间距，使 4 个标签在 360px 宽度下完整可见 */
+.tabs.deck-tabs { padding: 6px 8px 0; gap: 2px; }
+.tabs.deck-tabs button { padding: 9px 8px 10px; font-size: 13px; }
+.tabs.deck-tabs .badge { margin-left: 3px; }
 
 /* 卡组管理列表行：整行容器 + 内部主按钮 + 右侧「⋯」按钮 */
 .deck-list-row { padding: 6px 4px 6px 0; gap: 2px; }

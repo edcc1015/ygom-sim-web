@@ -1,0 +1,1 @@
+var e=`file:ocgcore-wasm`;export{e as t};

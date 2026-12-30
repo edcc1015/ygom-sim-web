@@ -469,11 +469,12 @@ ul { margin: 0; padding: 0; list-style: none; }
 
 .duel-board {
   flex: 1; min-height: 0;
-  display: flex; flex-direction: column; justify-content: space-between;
-  padding: 2px 6px 4px;
-  gap: 2px;
+  display: flex; flex-direction: column; justify-content: space-evenly;
+  padding: 2px 6px 3px;
+  gap: 3px;
   overflow-y: auto;
   overscroll-behavior: contain;
+  touch-action: pan-y;
 }
 .duel-hand-opp {
   display: flex; justify-content: center; align-items: center; gap: 3px;
@@ -487,8 +488,8 @@ ul { margin: 0; padding: 0; list-style: none; }
 .zone-row.back { grid-template-columns: 1.05fr repeat(5, minmax(0, 1fr)); }
 .zone-row.opp-row { direction: rtl; }
 .zone-row.opp-row > * { direction: ltr; }
-.emu-row { display: flex; align-items: stretch; justify-content: center; gap: 6px; flex: none; height: clamp(58px, 9.6dvh, 82px); }
-.emu-row .duel-cell { width: calc((100% - 16px - 8px * 4) / 5.6); flex: none; }
+.emu-row { display: flex; align-items: stretch; justify-content: center; gap: 6px; flex: none; }
+.emu-row .duel-cell { width: calc((100% - 18px) / 5.6); flex: none; }
 .emu-row .phase-chip {
   flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
   padding: 2px 4px; border-radius: 10px; background: rgba(13, 22, 42, 0.7); border: 1px solid rgba(42, 58, 94, 0.8);
@@ -500,7 +501,7 @@ ul { margin: 0; padding: 0; list-style: none; }
 
 .duel-cell {
   position: relative;
-  aspect-ratio: 59 / 86;
+  height: clamp(54px, 10.2dvh, 84px);
   min-height: 0;
   border-radius: 6px;
   background: rgba(16, 28, 54, 0.55);
@@ -521,12 +522,12 @@ ul { margin: 0; padding: 0; list-style: none; }
 
 .duel-hand-wrap { flex: none; padding: 2px 0 4px; }
 .duel-hand-scroll {
-  display: flex; gap: 6px; overflow-x: auto; overflow-y: hidden;
-  padding: 6px 10px 6px; -webkit-overflow-scrolling: touch; scrollbar-width: none;
+  display: flex; gap: 5px; overflow-x: auto; overflow-y: hidden;
+  padding: 4px 8px 3px; -webkit-overflow-scrolling: touch; scrollbar-width: none;
   touch-action: pan-x;
 }
 .duel-hand-scroll::-webkit-scrollbar { display: none; }
-.duel-hand-card { width: clamp(62px, 19vw, 82px); aspect-ratio: 59 / 86; flex: none; transition: transform 0.12s ease; }
+.duel-hand-card { width: clamp(56px, 17.5vw, 76px); aspect-ratio: 59 / 86; flex: none; transition: transform 0.12s ease; }
 .duel-hand-card .gcard .gc-name { font-size: 9.5px; }
 .duel-hand-empty { height: 62px; display: flex; align-items: center; justify-content: center; color: var(--text-mute); font-size: 12px; }
 

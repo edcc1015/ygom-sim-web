@@ -26,6 +26,13 @@ function progress(phase: EngineProgress['phase'], ratio: number, label: string) 
   ctx.postMessage({ type: 'progress', progress: { phase, ratio, label } })
 }
 
+/** 部分静态服务器会对 .gz 文件自动附加 Content-Encoding 并在传输层解压，因此先按魔数判断是否已是解压后的脚本包 */
+async function ensurePackBuffer(buf: ArrayBuffer): Promise<ArrayBuffer> {
+  const head = new Uint8Array(buf, 0, Math.min(4, buf.byteLength))
+  if (head.length >= 4 && head[0] === 0x4f && head[1] === 0x43 && head[2] === 0x47 && head[3] === 0x53) return buf
+  return await gunzip(buf)
+}
+
 async function gunzip(buf: ArrayBuffer): Promise<ArrayBuffer> {
   // 优先使用原生 DecompressionStream；不可用时退回到手动解析（仅 gzip，所有现代浏览器均支持前者）
   if (typeof DecompressionStream !== 'undefined') {
@@ -36,7 +43,12 @@ async function gunzip(buf: ArrayBuffer): Promise<ArrayBuffer> {
 }
 
 async function fetchBuffer(url: string, onRatio?: (loaded: number, total: number) => void): Promise<ArrayBuffer> {
-  const res = await fetch(url, { cache: 'force-cache' })
+  let res: Response
+  try {
+    res = await fetch(url)
+  } catch (e) {
+    throw new Error(`加载资源失败：${url}（${e instanceof Error ? e.message : String(e)}）`)
+  }
   if (!res.ok) throw new Error(`加载资源失败：${url}（HTTP ${res.status}）`)
   const total = Number(res.headers.get('content-length') ?? 0)
   if (!res.body || !onRatio || !total) return await res.arrayBuffer()
@@ -67,21 +79,31 @@ function typeofUrl(url: string): string {
   }
 }
 
+async function step<T>(name: string, fn: () => Promise<T> | T): Promise<T> {
+  try {
+    return await fn()
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e)
+    throw new Error(`[${name}] ${msg}${e instanceof Error && e.stack ? `\n${e.stack}` : ''}`)
+  }
+}
+
 async function doInit(urls: { wasm: string; cards: string; scripts: string }): Promise<EngineInitInfo> {
   progress('wasm', 0.05, '加载决斗引擎（WASM）')
-  const wasmBinary = await fetchBuffer(typeofUrl(urls.wasm))
+  const wasmBinary = await step('fetch-wasm', () => fetchBuffer(typeofUrl(urls.wasm)))
+  dbg('wasm loaded', wasmBinary.byteLength)
   progress('cards', 0.2, '加载卡牌数据库')
-  const cardsBuf = await fetchBuffer(typeofUrl(urls.cards))
-  const cards = parseEngineCards(cardsBuf)
+  const cardsBuf = await step('fetch-cards', () => fetchBuffer(typeofUrl(urls.cards)))
+  const cards = await step('parse-cards', () => parseEngineCards(cardsBuf))
   cardsByCode = new Map(cards.map((c) => [c.code, c]))
   progress('scripts', 0.4, '加载效果脚本包')
-  const gz = await fetchBuffer(typeofUrl(urls.scripts), (loaded, total) => {
+  const gz = await step('fetch-scripts', () => fetchBuffer(typeofUrl(urls.scripts), (loaded, total) => {
     progress('scripts', 0.4 + 0.4 * Math.min(1, loaded / total), `加载效果脚本包 ${(loaded / 1048576).toFixed(1)} / ${(total / 1048576).toFixed(1)} MB`)
-  })
-  const packBuf = await gunzip(gz)
-  scripts = parseScriptsPack(packBuf)
+  }))
+  const packBuf = await step('gunzip', () => ensurePackBuffer(gz))
+  scripts = await step('parse-pack', () => parseScriptsPack(packBuf))
   progress('core', 0.85, '初始化 OCGCore')
-  core = await createCore({ sync: true, wasmBinary })
+  core = await step('createCore', () => createCore({ sync: true, wasmBinary }))
   const [maj, min] = core.getVersion()
   host = new EngineHost({
     core,
@@ -90,6 +112,12 @@ async function doInit(urls: { wasm: string; cards: string; scripts: string }): P
   })
   progress('ready', 1, '引擎就绪')
   return { coreVersion: `${maj}.${min}`, cards: cards.length, scripts: scripts.count }
+}
+
+function dbg(...a: unknown[]) {
+  // 仅在开发模式输出，便于排查 Worker 初始化问题
+  if (import.meta.env.DEV) console.log('[duel.worker]', ...a)
+  void a
 }
 
 function toPayload(d: DecisionResult): DecisionPayload {

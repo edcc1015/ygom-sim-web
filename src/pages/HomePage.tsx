@@ -9,6 +9,7 @@ export function HomePage() {
   const initInfo = null as null | unknown
   void initInfo
   const decks = useDecksStore((s) => s.decks)
+  const decksLoaded = useDecksStore((s) => s.loaded)
   const recentIds = useDecksStore((s) => s.recentIds)
   const loadDecks = useDecksStore((s) => s.load)
   const markRecent = useDecksStore((s) => s.markRecent)
@@ -55,7 +56,9 @@ export function HomePage() {
         </div>
 
         <div className="section-title">最近编辑的卡组</div>
-        {recent.length === 0 ? (
+        {!decksLoaded ? (
+          <div className="card-box"><span className="muted small">正在读取本地卡组…</span></div>
+        ) : recent.length === 0 ? (
           <div className="card-box col">
             <div className="muted small">还没有卡组。可以一键导入内置示例卡组，或前往卡组管理新建。</div>
             <div className="btn-row">

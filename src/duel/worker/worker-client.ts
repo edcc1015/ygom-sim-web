@@ -28,6 +28,7 @@ export class WorkerDuelClient implements DuelEngineClient {
     this.worker.onmessage = (ev: MessageEvent<WorkerResponse | WorkerEvent>) => {
       const data = ev.data
       if ('type' in data && data.type === 'progress') {
+        if (import.meta.env.DEV) console.debug('[duel-worker]', data.progress.phase, data.progress.label)
         this.progressCb?.(data.progress)
         return
       }

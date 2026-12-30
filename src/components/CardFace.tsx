@@ -80,7 +80,7 @@ export function CardFace(props: CardFaceProps) {
     if (faceDown) return ''
     if (monster && card) {
       if (isLink) return `ATK ${card.atk}`
-      return `ATK ${card.atk} / DEF ${card.def}`
+      return `${card.atk} / ${card.def}`
     }
     return cardTypeLabel(type)
   })()

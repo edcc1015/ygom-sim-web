@@ -43,6 +43,7 @@ import {
   maxCopiesForMode,
   maxCopiesLabel,
   moveCardGroup,
+  pickOcgLflist,
   safeFileName,
   searchResultSubLine,
 } from './deck-shared'
@@ -390,7 +391,8 @@ export function DeckEditorPage(props: { deckId: string }) {
 
   const effectiveLflistId = useMemo(() => {
     if (lflistId && lflists.some((l) => l.id === lflistId)) return lflistId
-    return lflists[0]?.id ?? ''
+    // 默认与卡组管理列表保持一致：优先 OCG 卡表，其次第一个
+    return pickOcgLflist(lflists)?.id ?? ''
   }, [lflistId, lflists])
 
   // 持久化合法性模式 / 卡表选择（等恢复完成后再写入，避免覆盖已保存的值）
@@ -480,7 +482,7 @@ export function DeckEditorPage(props: { deckId: string }) {
 
   // ---- 以下 deck / db 均非空 ----
 
-  const saveLabel = saveStatus === 'saved' ? '已自动保存' : saveStatus === 'error' ? '保存失败，点此重试' : '保存中…'
+  const saveLabel = saveStatus === 'saved' ? '已自动保存' : saveStatus === 'error' ? '保存失败（可在菜单中重试）' : '保存中…'
   const legalityOk = report?.ok ?? false
   const legalityErrors = report?.errors.length ?? 0
   const rowGroups = tab === 'search' ? [] : groupSection(deck[tab])
@@ -687,7 +689,7 @@ export function DeckEditorPage(props: { deckId: string }) {
         >☰</button>
       </div>
 
-      <div className="deck-stats">
+      <div className="deck-stats deck-stats-wrap">
         <span className="chip">主卡组 {deck.main.length}/40–60</span>
         <span className="chip">额外 {deck.extra.length}/15</span>
         <span className="chip">副卡组 {deck.side.length}/15</span>
@@ -700,7 +702,7 @@ export function DeckEditorPage(props: { deckId: string }) {
         >{legalityOk ? '合规' : `不合规 · ${legalityErrors} 项问题`}</button>
       </div>
 
-      <div className="tabs" role="tablist" aria-label="卡组分节">
+      <div className="tabs deck-tabs" role="tablist" aria-label="卡组分节">
         <button
           type="button" role="tab" aria-selected={tab === 'main'} className={tab === 'main' ? 'active' : ''}
           data-testid="tab-main" onClick={() => setTab('main')}
@@ -852,7 +854,10 @@ export function DeckEditorPage(props: { deckId: string }) {
                     }}
                   >
                     <span className="name">{db.name(g.code)}</span>
-                    <span className="sub">{cardSubLine(db, g.code, g.count)}</span>
+                    <span
+                      className="sub"
+                      style={{ whiteSpace: 'normal', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}
+                    >{cardSubLine(db, g.code, g.count)}</span>
                   </button>
                   <div className="ops">
                     <button

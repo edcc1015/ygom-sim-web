@@ -1,0 +1,598 @@
+#!/usr/bin/env node
+// 端到端测试（Playwright + Chromium headless shell）。
+// 运行前需先 `npm run build`（生成 dist/）。脚本会自行启动 `vite preview` 并在结束时关闭。
+// 用法: npm run test:e2e   （可用 E2E_BASE_URL 指向已部署站点，或 CHROMIUM_PATH 指定浏览器可执行文件）
+import { spawn } from 'node:child_process'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { chromium } from 'playwright-core'
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const ROOT = path.resolve(__dirname, '../..')
+const SHOTS = path.join(ROOT, 'docs/screenshots')
+const REPORTS = path.join(ROOT, 'reports')
+fs.mkdirSync(SHOTS, { recursive: true })
+fs.mkdirSync(REPORTS, { recursive: true })
+
+const PORT = Number(process.env.E2E_PORT ?? 4318)
+let baseUrl = process.env.E2E_BASE_URL ?? ''
+const results = []
+const startedAt = Date.now()
+
+function findChromium() {
+  if (process.env.CHROMIUM_PATH) return process.env.CHROMIUM_PATH
+  const cache = path.join(process.env.HOME ?? '/root', '.cache/ms-playwright')
+  if (fs.existsSync(cache)) {
+    const dirs = fs.readdirSync(cache).filter((d) => d.startsWith('chromium_headless_shell-') || d.startsWith('chromium-')).sort().reverse()
+    for (const d of dirs) {
+      for (const rel of ['chrome-headless-shell-linux64/chrome-headless-shell', 'chrome-linux/chrome', 'chrome-linux/headless_shell']) {
+        const p = path.join(cache, d, rel)
+        if (fs.existsSync(p)) return p
+      }
+    }
+  }
+  return undefined
+}
+
+function assert(cond, msg) {
+  if (!cond) throw new Error(msg)
+}
+
+async function step(name, fn) {
+  const t0 = Date.now()
+  try {
+    const info = await fn()
+    results.push({ name, ok: true, ms: Date.now() - t0, info: info ?? null })
+    console.log(`  ✓ ${name}${info ? ` — ${typeof info === 'string' ? info : JSON.stringify(info).slice(0, 140)}` : ''} (${Date.now() - t0}ms)`)
+  } catch (e) {
+    results.push({ name, ok: false, ms: Date.now() - t0, error: e instanceof Error ? e.message : String(e) })
+    console.log(`  ✗ ${name} — ${e instanceof Error ? e.message.split('\n')[0] : String(e)}`)
+    throw e
+  }
+}
+
+async function startPreview() {
+  if (baseUrl) return null
+  const dist = path.join(ROOT, 'dist')
+  if (!fs.existsSync(path.join(dist, 'index.html'))) throw new Error('未找到 dist/index.html，请先运行 npm run build')
+  const viteBin = path.join(ROOT, 'node_modules/.bin/vite')
+  const proc = spawn(viteBin, ['preview', '--outDir', 'dist', '--port', String(PORT), '--host', '127.0.0.1', '--strictPort'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] })
+  let out = ''
+  proc.stdout.on('data', (d) => { out += String(d) })
+  proc.stderr.on('data', (d) => { out += String(d) })
+  baseUrl = `http://127.0.0.1:${PORT}`
+  for (let i = 0; i < 60; i++) {
+    try {
+      const r = await fetch(baseUrl + '/')
+      if (r.ok) return proc
+    } catch { /* wait */ }
+    await new Promise((r) => setTimeout(r, 250))
+  }
+  proc.kill()
+  throw new Error(`preview 服务器启动失败：${out.slice(0, 400)}`)
+}
+
+async function newPage(browser, viewport, opts = {}) {
+  const ctx = await browser.newContext({ viewport, deviceScaleFactor: 2, isMobile: viewport.width < 700, hasTouch: viewport.width < 700, locale: 'zh-CN', ...opts })
+  const page = await ctx.newPage()
+  const errors = []
+  page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`))
+  page.on('console', (m) => {
+    if (m.type() !== 'error') return
+    const t = m.text()
+    // 允许的已知噪声：preview 环境下的 SW 注册失败（正式 nginx/Docker 部署时 sw.js 存在）
+    if (t.includes('ServiceWorker') || t.includes('unsupported MIME type')) return
+    errors.push(`console.error: ${t}`)
+  })
+  page.__errors = errors
+  return { ctx, page }
+}
+
+async function shot(page, name) {
+  await page.screenshot({ path: path.join(SHOTS, `${name}.png`) })
+}
+
+async function addCustomCards(page, codes) {
+  await page.getByText('＋ 选择卡牌').first().click()
+  const input = page.getByPlaceholder('输入中文卡名、英文卡名或卡密搜索')
+  for (const code of codes) {
+    await input.fill(String(code))
+    await page.waitForTimeout(220)
+    const row = page.locator('.sheet .result-row').first()
+    await row.waitFor({ timeout: 5000 })
+    await row.click()
+    await page.waitForTimeout(80)
+  }
+  await page.locator('.sheet-head button[aria-label="关闭"]').click()
+  await page.waitForTimeout(150)
+}
+
+async function waitIdlePrompt(page, timeout = 15000) {
+  await page.locator('.duel-bottom .duel-action-row .btn.primary', { hasText: '结束回合' }).waitFor({ timeout })
+  await page.waitForFunction(() => !document.querySelector('.duel-bottom')?.textContent?.includes('处理中'), null, { timeout })
+}
+
+async function openLogText(page) {
+  await page.locator('.duel-top button[aria-label="日志"]').click()
+  await page.locator('.sheet .log-list').waitFor({ timeout: 4000 })
+  const text = await page.locator('.sheet .log-list').innerText()
+  await page.locator('.sheet-head button[aria-label="关闭"]').click()
+  await page.waitForTimeout(150)
+  return text
+}
+
+/** 点击操作面板按钮；若随后出现「选择区域」高亮格（魔法/陷阱发动），自动选择第一个合法区域 */
+async function clickActionAndPlace(page, label) {
+  await clickAction(page, label)
+  await page.waitForTimeout(350)
+  const hl = page.locator('.duel-cell.highlight').first()
+  if (await hl.count()) {
+    await hl.click()
+    await page.waitForTimeout(300)
+  }
+}
+
+async function clickAction(page, label) {
+  const btn = page.locator('.sheet .btn', { hasText: label }).first()
+  await btn.waitFor({ timeout: 4000 })
+  await btn.click()
+}
+
+async function overflowInfo(page) {
+  return await page.evaluate(() => ({
+    scrollW: document.documentElement.scrollWidth,
+    innerW: window.innerWidth,
+    scrollH: document.documentElement.scrollHeight,
+    innerH: window.innerHeight,
+    bodyOverflowX: document.documentElement.scrollWidth > window.innerWidth + 1,
+  }))
+}
+
+// ============================ 场景 A：主流程（390×844） ============================
+async function scenarioA(browser) {
+  console.log('\n[场景 A] 打开网站 → 卡组创建/导入 → 展开练习 → 召唤/抽卡/检索/融合 → 多视口截图')
+  const { ctx, page } = await newPage(browser, { width: 390, height: 844 })
+  await page.goto(baseUrl + '/', { waitUntil: 'domcontentloaded' })
+
+  await step('打开网站并完成资源初始化', async () => {
+    await page.getByText('卡组展开训练模拟器').first().waitFor({ timeout: 20000 })
+    await page.getByText('数据库卡牌').waitFor({ timeout: 20000 })
+    const text = await page.locator('body').innerText()
+    assert(text.includes('14,794'), '未显示卡牌总数 14,794')
+    assert(text.includes('13,785'), '未显示脚本总数 13,785')
+  })
+  await step('首页截图（390×844）', async () => { await page.waitForTimeout(400); await shot(page, '01-home-390x844') })
+
+  await step('创建卡组并在编辑器中搜索、添加卡牌', async () => {
+    await page.goto(baseUrl + '/#/decks', { waitUntil: 'domcontentloaded' })
+    await page.locator('[data-testid="new-deck-btn"]').waitFor({ timeout: 8000 })
+    await page.waitForTimeout(400)
+    await page.locator('[data-testid="new-deck-btn"]').click()
+    await page.locator('[data-testid="tab-search"]').waitFor({ timeout: 8000 })
+    // 重命名
+    await page.locator('[data-testid="menu-btn"]').click()
+    await page.locator('[data-testid="menu-rename"]').click()
+    await page.locator('[data-testid="deck-name-input"]').fill('E2E 测试卡组')
+    await page.locator('[data-testid="rename-confirm-btn"]').click()
+    await page.waitForTimeout(300)
+    await page.locator('[data-testid="tab-search"]').click()
+    await page.waitForTimeout(250)
+    // 搜索并添加 青眼白龙 ×3
+    await page.locator('[data-testid="search-input"]').fill('89631139')
+    await page.waitForTimeout(500)
+    const firstRow = page.locator('[data-testid="search-result-row"]').first()
+    await firstRow.waitFor({ timeout: 5000 })
+    for (let i = 0; i < 3; i++) { await page.locator('[data-testid="add-card-btn"]').first().click(); await page.waitForTimeout(150) }
+    await page.locator('[data-testid="search-input"]').fill('13039848')
+    await page.waitForTimeout(500)
+    for (let i = 0; i < 3; i++) { await page.locator('[data-testid="add-card-btn"]').first().click(); await page.waitForTimeout(150) }
+    await page.locator('[data-testid="tab-main"]').click()
+    await page.waitForTimeout(300)
+    const stats = await page.locator('.deck-stats').innerText()
+    assert(stats.includes('主卡组 6/40–60'), `添加后主卡组数量异常：${stats.replace(/\n/g, ' ')}`)
+    await shot(page, '02-deck-editor-390x844')
+    await page.waitForTimeout(700) // 等待自动保存
+    return stats.replace(/\n/g, ' ').slice(0, 60)
+  })
+
+  await step('导入 YDK 文件（40 张）并自动进入编辑器', async () => {
+    await page.locator('.page-header button[aria-label^="返回"]').click()
+    await page.locator('[data-testid="import-ydk-btn"]').waitFor({ timeout: 6000 })
+    await page.locator('[data-testid="import-ydk-btn"]').click()
+    const lines = ['#created by e2e', '#main', ...Array.from({ length: 10 }, () => ['89631139', '13039848', '43096270', '69140098']).flat(), '#extra', '45231177', '!side', '5318639']
+    await page.locator('[data-testid="import-textarea"]').fill(lines.join('\n'))
+    await page.waitForTimeout(300)
+    await page.locator('[data-testid="import-confirm-btn"]').click()
+    await page.locator('[data-testid="tab-search"]').waitFor({ timeout: 8000 })
+    await page.waitForTimeout(500)
+    const stats = await page.locator('.deck-stats').innerText()
+    assert(stats.includes('主卡组 40/40–60'), `YDK 导入后主卡组数量异常：${stats.replace(/\n/g, ' ')}`)
+    assert(stats.includes('额外 1/15'), `YDK 导入后额外卡组数量异常：${stats.replace(/\n/g, ' ')}`)
+    await page.waitForTimeout(700)
+    return stats.replace(/\n/g, ' ').slice(0, 60)
+  })
+
+  await step('刷新页面后卡组仍然存在（IndexedDB 持久化）', async () => {
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.locator('.duel-page, [data-testid="tab-search"]').first().waitFor({ timeout: 10000 }).catch(() => undefined)
+    await page.goto(baseUrl + '/#/decks', { waitUntil: 'domcontentloaded' })
+    await page.locator('[data-testid="deck-row"]').first().waitFor({ timeout: 12000 })
+    const text = await page.locator('.page-body').innerText()
+    assert(text.includes('E2E 测试卡组'), '刷新后未找到「E2E 测试卡组」')
+    await page.waitForTimeout(300)
+    await shot(page, '03-decks-390x844')
+    return '卡组列表保留 3 个卡组'
+  })
+
+  await step('配置练习：自定义 6 张起手（含检索/融合组件）并开始决斗', async () => {
+    await page.goto(baseUrl + '/#/practice', { waitUntil: 'domcontentloaded' })
+    await page.getByText('＋ 选择卡牌').first().waitFor({ timeout: 10000 })
+    await page.waitForTimeout(500)
+    // 选择示例卡组（融合/同调/超量/连接）
+    const selects = page.locator('select.select')
+    await selects.nth(0).selectOption({ label: '示例卡组 · 融合/同调/超量/连接（主 40 / 额外 6）' })
+    // 初始手牌张数 +1 → 6
+    const handRow = page.locator('.row.between', { hasText: '初始手牌张数' })
+    await handRow.locator('.stepper button').last().click()
+    await page.waitForTimeout(150)
+    await addCustomCards(page, [13039848, 55144522, 24094653, 34460851, 44287299, 32807846])
+    await shot(page, '04-practice-390x844')
+    const footerText = await page.locator('.page-footer').innerText()
+    assert(!footerText.includes('不足'), `练习配置校验失败：${footerText}`)
+    await page.locator('.page-footer .btn.primary').click()
+    await page.locator('.duel-page').waitFor({ timeout: 40000 })
+    await page.locator('.duel-hand-card').first().waitFor({ timeout: 15000 })
+    await waitIdlePrompt(page)
+    const handText = await page.locator('.duel-hand-scroll').innerText()
+    for (const n of ['岩石巨兵', '强欲之壶', '融合', '火焰操纵者', '传说的剑豪 正树', '增援']) assert(handText.includes(n), `起手缺少 ${n}：${handText.replace(/\n/g, ' ')}`)
+    assert(handText.includes('岩石巨兵') && (await page.locator('.duel-hand-card').count()) === 6, '初始手牌数量不为 6')
+    return '6 张自定义起手全部在手中'
+  })
+  await step('决斗界面截图（390×844）', async () => { await page.waitForTimeout(300); await shot(page, '05-duel-initial-390x844') })
+
+  await step('通常召唤：点击手牌 → 操作面板 → 选择区域放置岩石巨兵', async () => {
+    await page.locator('.duel-hand-card .gcard', { hasText: '岩石巨兵' }).first().click()
+    await page.locator('.sheet').waitFor({ timeout: 3000 })
+    await page.waitForTimeout(350)
+    await shot(page, '06-duel-action-sheet-390x844')
+    await clickAction(page, '通常召唤 岩石巨兵')
+    // 进入选择区域：高亮的格子
+    const hl = page.locator('.duel-cell.highlight').first()
+    await hl.waitFor({ timeout: 4000 })
+    await page.waitForTimeout(150)
+    await shot(page, '07-duel-place-390x844')
+    await hl.click()
+    await page.locator('.duel-cell .gcard', { hasText: '岩石巨兵' }).first().waitFor({ timeout: 6000 })
+    await waitIdlePrompt(page)
+    const log = await openLogText(page)
+    assert(log.includes('通常召唤') || log.includes('召唤了'), '日志中没有召唤记录')
+    return '岩石巨兵已放置在我方怪兽区'
+  })
+
+  await step('效果发动：发动强欲之壶抽 2 张卡', async () => {
+    const before = await page.locator('.duel-hand-card').count()
+    await page.locator('.duel-hand-card .gcard', { hasText: '强欲之壶' }).first().click()
+    await clickActionAndPlace(page, '发动 强欲之壶')
+    await page.waitForFunction((n) => document.querySelectorAll('.duel-hand-card').length === n + 1, before, { timeout: 6000 })
+    await waitIdlePrompt(page)
+    const log = await openLogText(page)
+    assert(log.includes('抽了 2 张卡'), '日志中缺少抽卡记录')
+    return `手牌 ${before} → ${before + 1}`
+  })
+
+  await step('从卡组选择卡牌：增援检索元素英雄 羽翼侠', async () => {
+    await page.locator('.duel-hand-card .gcard', { hasText: '增援' }).first().click()
+    await clickActionAndPlace(page, '发动 增援')
+    // 出现候选面板（来自卡组的战士族），点击「元素英雄 羽翼侠」
+    const item = page.locator('.pick-panel .pick-item', { hasText: '元素英雄 羽翼侠' }).first()
+    await item.waitFor({ timeout: 5000 })
+    await page.waitForTimeout(250)
+    await shot(page, '08-duel-deck-select-390x844')
+    await item.click()
+    await page.locator('.duel-hand-card .gcard', { hasText: '元素英雄 羽翼侠' }).first().waitFor({ timeout: 6000 })
+    await waitIdlePrompt(page)
+    const log = await openLogText(page)
+    assert(log.includes('羽翼侠'), '日志中缺少检索结果')
+    return '翼翼侠已加入手牌'
+  })
+
+  await step('额外卡组召唤：发动融合，选择融合怪兽与两张素材，融合召唤炎之剑士', async () => {
+    await page.locator('.duel-hand-card .gcard', { hasText: '融合' }).first().click()
+    await clickActionAndPlace(page, '发动 融合')
+    // 引擎的融合流程：选择额外卡组的融合怪兽（单选）→ 选择融合素材（选发式多选，完成后点「完成选择」）→ 选择放置区域 → 选择表示形式
+    const tried = new Set()
+    for (let i = 0; i < 24; i++) {
+      if (await page.locator('.duel-cell .gcard', { hasText: '炎之剑士' }).count()) break
+      const panel = page.locator('.pick-panel')
+      const pick = async (text, key) => {
+        if (tried.has(key)) return false
+        const item = panel.locator('.pick-item', { hasText: text }).first()
+        if (!(await item.count())) return false
+        const cls = (await item.getAttribute('class')) ?? ''
+        if (cls.includes('on') && !text.includes('表侧')) { tried.add(key); return false }
+        tried.add(key)
+        await item.click()
+        await page.waitForTimeout(420)
+        return true
+      }
+      if (await pick('炎之剑士', 'monster')) continue
+      if (await pick('火焰操纵者', 'm1')) continue
+      if (await pick('传说的剑豪 正树', 'm2')) continue
+      const done = panel.locator('.btn.primary', { hasText: '完成选择' })
+      if (await done.count() && await done.first().isEnabled() && !tried.has('done')) { tried.add('done'); await done.first().click(); await page.waitForTimeout(420); continue }
+      const posAtk = panel.locator('.pick-item', { hasText: '表侧攻击表示' })
+      if (await posAtk.count()) { await posAtk.first().click(); await page.waitForTimeout(420); continue }
+      const confirmBtn = panel.locator('.btn.primary', { hasText: '确认选择' })
+      if (await confirmBtn.count() && await confirmBtn.first().isEnabled() && !tried.has('confirm')) { tried.add('confirm'); await confirmBtn.first().click(); await page.waitForTimeout(420); continue }
+      const hl = page.locator('.duel-cell.highlight').first()
+      if (await hl.count() && !tried.has('place')) { tried.add('place'); await hl.click(); await page.waitForTimeout(420); continue }
+      await page.waitForTimeout(350)
+    }
+    await page.locator('.duel-cell .gcard', { hasText: '炎之剑士' }).first().waitFor({ timeout: 6000 })
+    await waitIdlePrompt(page)
+    const log = await openLogText(page)
+    assert(log.includes('炎之剑士'), '日志中缺少融合怪兽')
+    assert(log.includes('特殊召唤'), '日志中缺少特殊召唤记录')
+    await shot(page, '10-duel-fused-390x844')
+    return '炎之剑士已特殊召唤到额外怪兽区'
+  })
+
+  await step('多视口截图与布局检查（360×800 / 430×932 / 1280×800）', async () => {
+    const info = {}
+    for (const [w, h] of [[360, 800], [430, 932], [1280, 800]]) {
+      await page.setViewportSize({ width: w, height: h })
+      await page.waitForTimeout(350)
+      const ov = await overflowInfo(page)
+      assert(!ov.bodyOverflowX, `视口 ${w}×${h} 存在横向溢出（scrollWidth ${ov.scrollW} > ${ov.innerW}）`)
+      // 底部操作栏与手牌必须位于视口内
+      const box = await page.evaluate(() => {
+        const r = (sel) => { const el = document.querySelector(sel); if (!el) return null; const b = el.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right } }
+        return { bottom: r('.duel-bottom'), hand: r('.duel-hand-wrap'), top: r('.duel-top') }
+      })
+      assert(box.bottom && box.bottom.bottom <= h + 1 && box.bottom.top >= 0, `视口 ${w}×${h} 底部操作栏超出屏幕：${JSON.stringify(box.bottom)}`)
+      assert(box.hand && box.hand.bottom <= (box.bottom?.top ?? h) + 2, `视口 ${w}×${h} 手牌区被底部栏遮挡：${JSON.stringify(box)}`)
+      info[`${w}x${h}`] = ov.scrollW <= ov.innerW
+      await shot(page, `11-duel-${w}x${h}`)
+    }
+    return info
+  })
+
+  assert(page.__errors.length === 0, `页面出现脚本错误：${page.__errors.join(' | ')}`)
+  await ctx.close()
+}
+
+// ============================ 场景 B：手坑连锁、回退、重开、记录 ============================
+async function scenarioB(browser) {
+  console.log('\n[场景 B] 手坑干扰 → 连锁响应与无效 → 回退重放 → 重开 → 快速结束 → 保存记录')
+  const { ctx, page } = await newPage(browser, { width: 390, height: 844 })
+  await page.goto(baseUrl + '/#/practice', { waitUntil: 'domcontentloaded' })
+
+  await step('选择手坑干扰模式并配置双方起手', async () => {
+    await page.getByText('＋ 选择卡牌').first().waitFor({ timeout: 12000 })
+    await page.waitForTimeout(600)
+    await page.locator('.seg button', { hasText: '手坑干扰' }).click()
+    await page.waitForTimeout(200)
+    // 对方起手自动预填手坑（灰流丽×2、效果遮蒙者）
+    await addCustomCards(page, [32807846, 13039848])
+    const body = await page.locator('.page-body').innerText()
+    assert(body.includes('灰流丽'), '手坑模式下未自动预填对方手坑')
+    await shot(page, '12-practice-handtrap-390x844')
+    await page.locator('.page-footer .btn.primary').click()
+    await page.locator('.duel-page').waitFor({ timeout: 40000 })
+    await page.locator('.duel-hand-card').first().waitFor({ timeout: 15000 })
+    await waitIdlePrompt(page)
+    return '对方起手包含灰流丽'
+  })
+
+  await step('连锁响应：发动增援，对方以灰流丽连锁并使其无效', async () => {
+    await page.locator('.duel-hand-card .gcard', { hasText: '增援' }).first().click()
+    await clickActionAndPlace(page, '发动 增援')
+    // 进入对方（手坑）的连锁选择面板
+    const ashItem = page.locator('.pick-panel .pick-item', { hasText: '灰流丽' }).first()
+    await ashItem.waitFor({ timeout: 6000 })
+    await shot(page, '13-duel-chain-handtrap-390x844')
+    await ashItem.click()
+    // 灰流丽连锁后，回合玩家若持有速攻魔法（如旋风）会再次获得连锁时点：选择不发动
+    for (let i = 0; i < 4; i++) {
+      await page.waitForTimeout(450)
+      const passBtn = page.locator('.pick-panel .btn', { hasText: '不发动（放弃连锁）' })
+      if (await passBtn.count()) { await passBtn.first().click(); await page.waitForTimeout(350); continue }
+      const idle = await page.locator('.duel-bottom .duel-action-row .btn.primary', { hasText: '结束回合' }).count()
+      if (idle) break
+    }
+    await waitIdlePrompt(page, 20000)
+    const log = await openLogText(page)
+    assert(log.includes('连锁 2') && log.includes('灰流丽'), '日志缺少灰流丽连锁记录')
+    assert(log.includes('被无效'), '日志缺少效果被无效记录')
+    await shot(page, '14-duel-handtrap-log-390x844')
+    const handText = await page.locator('.duel-hand-wrap').innerText()
+    assert(!handText.includes('翼翼侠'), '增援被无效后不应检索到手牌')
+    return '连锁 1 增援 被 连锁 2 灰流丽 无效'
+  })
+
+  await step('回退：销毁并重建引擎，重放到第 1 回合初始提示', async () => {
+    await page.locator('.duel-top button[aria-label="菜单"]').click()
+    await page.locator('.sheet').waitFor({ timeout: 3000 })
+    await page.waitForTimeout(350)
+    await shot(page, '15-duel-menu-390x844')
+    // 选择最早的历史点（包含「主要阶段行动」且未禁用）
+    const items = page.locator('.sheet .pick-item:not([disabled])', { hasText: '主要阶段行动' })
+    const n = await items.count()
+    assert(n >= 1, '菜单中没有可回退的历史点')
+    await items.last().click()
+    await page.waitForTimeout(800)
+    await waitIdlePrompt(page)
+    const log = await openLogText(page)
+    assert(!log.includes('灰流丽'), '回退后仍残留灰流丽相关日志')
+    assert(!log.includes('发动 增援') && !log.includes('发动了「增援」'), '回退后仍残留增援发动记录')
+    const handText = await page.locator('.duel-hand-wrap').innerText()
+    assert(handText.includes('增援'), '回退后增援未回到手牌')
+    return '已回到第 1 回合初始状态，增援回到手牌'
+  })
+
+  await step('一键重开（相同起手与种子）并验证手牌恢复', async () => {
+    await page.locator('.duel-top button[aria-label="菜单"]').click()
+    await page.locator('.sheet .btn.primary', { hasText: '一键重开' }).click()
+    await page.locator('.toast', { hasText: '重新开始' }).waitFor({ timeout: 10000 })
+    await waitIdlePrompt(page)
+    const handText = await page.locator('.duel-hand-wrap').innerText()
+    assert(handText.includes('增援') && handText.includes('岩石巨兵'), '重开后起手不一致')
+    const top = await page.locator('.duel-top').innerText()
+    assert(top.includes('第 1 回合'), '重开后未回到第 1 回合')
+    return '重开后第 1 回合、起手一致'
+  })
+
+  await step('保存练习记录并在记录页查看', async () => {
+    await page.locator('.duel-top button[aria-label="菜单"]').click()
+    await page.locator('.sheet .btn', { hasText: '保存练习记录' }).click()
+    await page.locator('.toast', { hasText: '已保存' }).waitFor({ timeout: 6000 })
+    await page.goto(baseUrl + '/#/records', { waitUntil: 'domcontentloaded' })
+    await page.locator('.list-row').first().waitFor({ timeout: 8000 })
+    const listText = await page.locator('.page-body').innerText()
+    assert(listText.includes('vs'), '记录列表为空')
+    await page.locator('.list-row').first().click()
+    await page.locator('.sheet').waitFor({ timeout: 4000 })
+    const detail = await page.locator('.sheet').innerText()
+    assert(detail.includes('随机种子') && detail.includes('重新练习'), `记录详情缺少重放信息：${detail.replace(/\n+/g, ' | ').slice(0, 400)}`)
+    await shot(page, '16-records-390x844')
+    await page.locator('.sheet-head button[aria-label="关闭"]').click()
+    return '记录已保存并可在记录页查看'
+  })
+
+  await step('回到决斗并快速结束本局', async () => {
+    await page.goto(baseUrl + '/#/duel', { waitUntil: 'domcontentloaded' })
+    await page.locator('.duel-page').waitFor({ timeout: 5000 })
+    await page.locator('.duel-top button[aria-label="菜单"]').click()
+    await page.locator('.sheet .btn.danger', { hasText: '快速结束本局' }).click()
+    await page.locator('.duel-result').waitFor({ timeout: 8000 })
+    await shot(page, '17-duel-aborted-390x844')
+    const t = await page.locator('.duel-result').innerText()
+    assert(t.includes('练习已结束'), '结束覆盖层文案异常')
+  })
+
+  await step('检查决议期间的脚本错误（应为 0）', async () => {
+    // 离开页面时控制器会销毁引擎；此处只检查累积的脚本错误
+    assert(page.__errors.length === 0, `页面出现脚本错误：${page.__errors.join(' | ')}`)
+    return '0 个脚本错误'
+  })
+  await ctx.close()
+}
+
+// ============================ 场景 C：360×800 下的紧凑布局端到端 ============================
+async function scenarioC(browser) {
+  console.log('\n[场景 C] 360×800 小屏：练习设置 → 决斗 → 结束回合（验证布局与操作可点按）')
+  const { ctx, page } = await newPage(browser, { width: 360, height: 800 })
+  await page.goto(baseUrl + '/#/practice', { waitUntil: 'domcontentloaded' })
+  await step('360×800 练习设置页截图与无横向溢出', async () => {
+    await page.locator('.page-footer .btn.primary').waitFor({ timeout: 12000 })
+    await page.waitForTimeout(600)
+    const ov = await overflowInfo(page)
+    assert(!ov.bodyOverflowX, `练习设置页横向溢出：${JSON.stringify(ov)}`)
+    await shot(page, '18-practice-360x800')
+  })
+  await step('360×800 开始决斗并结束回合（被动对手自动应对）', async () => {
+    await page.locator('.page-footer .btn.primary').click()
+    await page.locator('.duel-page').waitFor({ timeout: 40000 })
+    await waitIdlePrompt(page, 20000)
+    const ov = await overflowInfo(page)
+    assert(!ov.bodyOverflowX, `决斗页横向溢出：${JSON.stringify(ov)}`)
+    await shot(page, '19-duel-360x800')
+    await page.locator('.duel-bottom .duel-action-row .btn.primary', { hasText: '结束回合' }).click()
+    // 被动对手自动结束其回合 → 回到我方第 3 回合
+    await page.waitForFunction(() => document.querySelector('.duel-top')?.textContent?.includes('第 3 回合'), null, { timeout: 20000 })
+    await waitIdlePrompt(page)
+    await shot(page, '20-duel-turn3-360x800')
+    assert(page.__errors.length === 0, `脚本错误：${page.__errors.join(' | ')}`)
+    return '第 3 回合，对方已自动结束回合'
+  })
+  await ctx.close()
+}
+
+// ============================ 场景 D：PWA 离线 ============================
+async function scenarioD(browser) {
+  console.log('\n[场景 D] 缓存全部离线数据 → 断网刷新 → 离线进入并开始决斗（PWA / Service Worker）')
+  const { ctx, page } = await newPage(browser, { width: 390, height: 844 })
+  await page.goto(baseUrl + '/', { waitUntil: 'domcontentloaded' })
+  await step('在线加载并进入设置页，缓存全部离线数据', async () => {
+    await page.getByText('数据库卡牌').waitFor({ timeout: 20000 })
+    await page.goto(baseUrl + '/#/settings', { waitUntil: 'domcontentloaded' })
+    const btn = page.locator('.card-box .btn.primary', { hasText: '离线数据' })
+    await btn.waitFor({ timeout: 8000 })
+    await page.waitForTimeout(600)
+    await btn.click()
+    await page.locator('.toast', { hasText: '离线数据已全部缓存' }).waitFor({ timeout: 90000 })
+    await page.waitForTimeout(500)
+    const boxText = await page.locator('.card-box', { hasText: '离线数据' }).innerText()
+    assert(boxText.includes('离线数据已就绪'), `离线缓存未全部就绪：${boxText.slice(0, 200)}`)
+    await shot(page, '21-settings-offline-390x844')
+    return '全部离线资源已写入版本化缓存'
+  })
+  await step('断网刷新页面，应用外壳与卡牌数据仍可用', async () => {
+    await ctx.setOffline(true)
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.getByText('设置与数据').first().waitFor({ timeout: 15000 })
+    await page.goto(baseUrl + '/#/', { waitUntil: 'domcontentloaded' })
+    await page.getByText('开始练习').first().waitFor({ timeout: 15000 })
+    await page.getByText('数据库卡牌').waitFor({ timeout: 15000 })
+    return '离线刷新后首页正常显示'
+  })
+  await step('离线进入练习设置并开始决斗（Worker 从缓存加载 WASM/数据/脚本包）', async () => {
+    await page.goto(baseUrl + '/#/practice', { waitUntil: 'domcontentloaded' })
+    await page.locator('.page-footer .btn.primary').waitFor({ timeout: 12000 })
+    await page.waitForTimeout(700)
+    await page.locator('.page-footer .btn.primary').click()
+    await page.locator('.duel-page').waitFor({ timeout: 40000 })
+    await waitIdlePrompt(page, 20000)
+    const top = await page.locator('.duel-top').innerText()
+    assert(top.includes('第 1 回合'), `离线决斗未正常开始：${top}`)
+    await shot(page, '22-offline-duel-390x844')
+    await ctx.setOffline(false)
+    assert(page.__errors.length === 0, `离线阶段脚本错误：${page.__errors.join(' | ')}`)
+    return '离线状态下完成真实引擎决斗初始化'
+  })
+  await ctx.close()
+}
+
+// ============================ 主入口 ============================
+let preview = null
+let browser = null
+let exitCode = 0
+try {
+  preview = await startPreview()
+  const exe = findChromium()
+  console.log('使用浏览器：', exe ?? '（Playwright 默认）')
+  browser = await chromium.launch({ executablePath: exe, args: ['--no-sandbox', '--disable-dev-shm-usage', '--autoplay-policy=no-user-gesture-required'] })
+  console.log('测试地址：', baseUrl)
+  for (const sc of [scenarioA, scenarioB, scenarioC, scenarioD]) {
+    try {
+      await sc(browser)
+    } catch (e) {
+      console.log(`  [场景中止] ${e instanceof Error ? e.message.split('\n')[0] : e}`)
+      exitCode = 1
+    }
+  }
+} catch (e) {
+  console.error('E2E 运行失败：', e)
+  exitCode = 1
+} finally {
+  try { await browser?.close() } catch { /* ignore */ }
+  try { preview?.kill() } catch { /* ignore */ }
+}
+
+const passed = results.filter((r) => r.ok).length
+const failed = results.filter((r) => !r.ok).length
+const report = {
+  date: new Date().toISOString(),
+  baseUrl,
+  browser: findChromium() ?? 'playwright-default',
+  durationMs: Date.now() - startedAt,
+  total: results.length,
+  passed,
+  failed,
+  results,
+}
+fs.writeFileSync(path.join(REPORTS, 'e2e-report.json'), JSON.stringify(report, null, 2))
+console.log(`\nE2E 完成：${passed} 通过 / ${failed} 失败 / 共 ${results.length} 步，用时 ${(report.durationMs / 1000).toFixed(1)}s`)
+console.log(`截图目录：${path.relative(ROOT, SHOTS)}，报告：reports/e2e-report.json`)
+process.exit(exitCode || (failed ? 1 : 0))

@@ -78,7 +78,8 @@ const isCacheable = (url) => url.origin === self.location.origin && !url.pathnam
 
 async function cacheFirst(request) {
   const cache = await caches.open(CACHE);
-  const cached = await cache.match(request, { ignoreSearch: false });
+  // ignoreVary：模块脚本（crossorigin）会携带 Origin 请求头，而预缓存响应可能带 Vary 头，忽略之避免离线时无法命中
+  const cached = await cache.match(request, { ignoreSearch: false, ignoreVary: true });
   if (cached) return cached;
   const res = await fetch(request);
   if (res && res.ok && res.type === 'basic') {
@@ -89,7 +90,7 @@ async function cacheFirst(request) {
 
 async function navigationHandler(request) {
   const cache = await caches.open(CACHE);
-  const cached = await cache.match('/index.html');
+  const cached = await cache.match('/index.html', { ignoreVary: true });
   if (cached) return cached;
   try {
     const res = await fetch(request);

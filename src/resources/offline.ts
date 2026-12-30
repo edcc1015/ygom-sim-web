@@ -14,7 +14,7 @@ export const OFFLINE_DATA_FILES = [
 ]
 
 export const OFFLINE_SHELL_FILES = [
-  '',
+  'index.html',
   'manifest.webmanifest',
   'icons/icon.svg',
   'wasm/ocgcore.sync.wasm',
