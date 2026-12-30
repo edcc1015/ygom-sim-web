@@ -31,14 +31,14 @@
 
 | 资源 | 仓库与固定提交 | 许可证 / 授权说明 | 用途 |
 | --- | --- | --- | --- |
-| 效果脚本 | `ProjectIgnis/CardScripts` @ `6812e76928dc2e89c6dc471b0e69e57d4523c0f1` | **AGPL-3.0**（见仓库 `COPYING` 与各脚本头部版权声明，Copyright (C) 2020 Project Ignis contributors） | 根目录基础脚本 25 个 + `official/` + `pre-release/` 共 13,785 个 Lua 脚本，打包为 `scripts.pack.gz` |
-| 卡牌数据库（引擎数值与英文文本） | `ProjectIgnis/BabelCDB` @ `a40b0ef4e1f25bb527fff533e9563fbfb8863a59`（`cards.cdb`，14,794 张） | 仓库未声明标准 SPDX 许可证（Project Ignis 数据仓库；详见仓库说明与 `README.md`） | `datas` 表作为引擎唯一卡牌数值来源；`texts` 表作为英文名称/文本回退 |
-| 简体中文文本 | `mycard/ygopro-database` @ `5ee2250ef1a15fefbf90bd78dd88c7792e8a1fe2`（`locales/zh-CN/cards.cdb`、`strings.conf`、`en-US/strings.conf`） | 仓库未声明标准 SPDX 许可证（详见仓库说明） | **仅使用文本**（卡名、效果文本、系统/系列/指示物字符串）；不使用其 `datas` 数值，避免与引擎数据库不一致 |
-| 禁限卡表 | `ProjectIgnis/LFLists` @ `336ec7e282c3a6e8c0b621108a050fdeb98ababc`（8 个 `.lflist.conf`） | 仓库未声明标准 SPDX 许可证（详见仓库说明） | 标准构筑模式的合法性检查 |
+| 效果脚本 | `ProjectIgnis/CardScripts` @ `c4ccb5818614cbdb52f33a46b86261cbd696a5f8` | **AGPL-3.0**（见仓库 `COPYING` 与各脚本头部版权声明，Copyright (C) 2020 Project Ignis contributors） | 根目录基础脚本 25 个 + `official/` + `pre-release/` 共 13,869 个 Lua 脚本，打包为 `scripts.pack.gz` |
+| 卡牌数据库（引擎数值与英文文本） | `ProjectIgnis/BabelCDB` @ `2bf12649eaa84641790ce0b95ac975aecffd7be7`（`cards.cdb` 14,808 张 + `release-betb.cdb` / `release-dbgv.cdb` / `release-yac1.cdb` 共 154 张，合并去重后 14,962 张） | 仓库未声明标准 SPDX 许可证（Project Ignis 数据仓库；详见仓库说明与 `README.md`） | `datas` 表作为引擎唯一卡牌数值来源；`texts` 表作为英文名称/文本回退；合并已正式发售的 `release-*.cdb`（不含 `prerelease-*.cdb`、unofficial、rush、skills） |
+| 简体中文文本 | `mycard/ygopro-database` @ `37f4a24101fdcc35793bb137744cd46f151683cf`（`locales/zh-CN/cards.cdb`、`strings.conf`、`en-US/strings.conf`） | 仓库未声明标准 SPDX 许可证（详见仓库说明） | **仅使用文本**（卡名、效果文本、系统/系列/指示物字符串）；不使用其 `datas` 数值，避免与引擎数据库不一致 |
+| 禁限卡表 | `ProjectIgnis/LFLists` @ `65761e25198a92d72d6e654fb5c0d245d15193a0`（8 个 `.lflist.conf`） | 仓库未声明标准 SPDX 许可证（详见仓库说明） | 标准构筑模式的合法性检查 |
 
 **文本与数据处理原则**
 
-- 异画/别名卡在 mycard 简体中文库缺失文本时，沿 BabelCDB 的 `alias` 字段回溯到本体卡的中文文本（共解析 34 张），最终 14,792 / 14,794 张卡具有中文文本；其余 2 条为数据库中的纯 TOKEN 占位条目（无中文），回退英文。
+- 异画/别名卡在 mycard 简体中文库缺失文本时，沿 BabelCDB 的 `alias` 字段回溯到本体卡的中文文本（共解析 34 张），最终 14,960 / 14,962 张卡具有中文文本；其余 2 条为数据库中的纯 TOKEN 占位条目（无中文），回退英文。
 - 每条卡牌的文本字段在构建期整理为紧凑二进制（`cards.i18n.*.bin`），未修改文本内容。
 - 卡牌覆盖率与脚本一致性检查结果见 `docs/DATA_COVERAGE.md`（由 `npm run data:check` 生成）。
 

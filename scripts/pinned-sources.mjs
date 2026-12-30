@@ -12,22 +12,23 @@ export const SOURCES = {
     url: 'https://github.com/edo9300/ygopro-core',
   },
   CardScripts: {
-    commit: '6812e76928dc2e89c6dc471b0e69e57d4523c0f1',
+    commit: 'c4ccb5818614cbdb52f33a46b86261cbd696a5f8',
     license: 'AGPL-3.0',
     url: 'https://github.com/ProjectIgnis/CardScripts',
   },
   BabelCDB: {
-    commit: 'a40b0ef4e1f25bb527fff533e9563fbfb8863a59',
+    commit: '2bf12649eaa84641790ce0b95ac975aecffd7be7',
     license: 'Project Ignis 数据仓库（见仓库说明，未声明标准 SPDX 许可证）',
     url: 'https://github.com/ProjectIgnis/BabelCDB',
+    // 构建时合并 cards.cdb 与全部 release-*.cdb（正式发售的卡包）；不含 prerelease-*.cdb / unofficial / rush / skills
   },
   LFLists: {
-    commit: '336ec7e282c3a6e8c0b621108a050fdeb98ababc',
+    commit: '65761e25198a92d72d6e654fb5c0d245d15193a0',
     license: 'Project Ignis 禁限卡表仓库（见仓库说明，未声明标准 SPDX 许可证）',
     url: 'https://github.com/ProjectIgnis/LFLists',
   },
   'mycard/ygopro-database': {
-    commit: '5ee2250ef1a15fefbf90bd78dd88c7792e8a1fe2',
+    commit: '37f4a24101fdcc35793bb137744cd46f151683cf',
     license: '见仓库说明（未声明标准 SPDX 许可证；仅使用 zh-CN / en-US 文本资源）',
     url: 'https://github.com/mycard/ygopro-database',
   },

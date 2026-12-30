@@ -8,10 +8,10 @@
 | --- | --- | --- |
 | 规则引擎 | `ocgcore-wasm@0.1.7`（MIT）的 **sync** 构建 | EDOPro 的 `ygopro-core` @ `1e3bcfd` 通过 Emscripten（Asyncify）编译为 WASM，OCGCore 11.0；不依赖 JSPI，Safari / Chromium 均可运行。 |
 | 运行位置 | Web Worker（duel.worker.ts），Node 集成测试复用同一套适配/状态模块 | 主线程不执行任何决斗计算。 |
-| 卡牌数据库 | `ProjectIgnis/BabelCDB` `cards.cdb` @ `a40b0ef`（14,794 张） | 构建期转为紧凑二进制 `cards.engine.bin`，Worker 内同步查表。 |
-| 效果脚本 | `ProjectIgnis/CardScripts` @ `6812e76`（official + pre-release + 根脚本共 13,785 个） | 打包为 `scripts.pack.gz`（约 5.2MB），Worker 内同步读取任意脚本，避免运行时缺失。 |
-| 中文文本 | `mycard/ygopro-database` `zh-CN` @ `5ee2250`（覆盖 14,758 / 14,794 张，缺失回退英文） | 仅使用文本，不使用其 `datas`，避免与引擎数据库不一致。 |
-| 禁限卡表 | `ProjectIgnis/LFLists` @ `336ec7e`（8 个列表） | 解析为 `lflists.json`。 |
+| 卡牌数据库 | `ProjectIgnis/BabelCDB` `cards.cdb` + `release-*.cdb` @ `2bf1264`（14,962 张） | 构建期转为紧凑二进制 `cards.engine.bin`，Worker 内同步查表。 |
+| 效果脚本 | `ProjectIgnis/CardScripts` @ `c4ccb58`（official + pre-release + 根脚本共 13,869 个） | 打包为 `scripts.pack.gz`（约 5.3MB），Worker 内同步读取任意脚本，避免运行时缺失。 |
+| 中文文本 | `mycard/ygopro-database` `zh-CN` @ `37f4a24`（覆盖 14,960 / 14,962 张，缺失回退英文） | 仅使用文本，不使用其 `datas`，避免与引擎数据库不一致。 |
+| 禁限卡表 | `ProjectIgnis/LFLists` @ `65761e2`（8 个列表） | 解析为 `lflists.json`。 |
 | 前端 | React 19 + TypeScript 5.9 + Vite 8 + Zustand 5 | 纯静态站点，Hash 路由，手写 Service Worker + Manifest（PWA）。 |
 | 存储 | IndexedDB（卡组、练习记录、设置） | 不依赖任何后端；可导出/导入 JSON 备份。 |
 | 测试 | Vitest（单元 + 集成）、Playwright（E2E，三种手机视口 + 桌面） | 集成测试在 Node 中运行真实引擎。 |
@@ -22,7 +22,7 @@
 - 拉取并固定引擎、脚本、数据库、禁限卡表版本（`scripts/pinned-sources.mjs`）。
 - 在 Node 中运行真实 OCGCore WASM：创建决斗、抽卡、回合/阶段流转、自动响应；确认需预加载 `constant.lua` / `utility.lua`。
 - 核对引擎源码：`field::add_card`（DECK `sequence=0` 为卡组顶、`1` 为卡组底）、`PSEUDO_SHUFFLE`、`interpreter::register_card`（alias 差值 < 10 使用别名脚本）、`initial_effect` 强制规则。
-- 数据管线 `scripts/build-data.mjs` 与一致性检查 `scripts/check-data.mjs`：逐卡通过真实引擎创建，14,790/14,794 成功，2 张上游缺脚本（88264978/88264979），2 条纯 TOKEN 数据库条目无脚本（正常）。
+- 数据管线 `scripts/build-data.mjs` 与一致性检查 `scripts/check-data.mjs`：逐卡通过真实引擎创建，14,958/14,962 成功，2 张上游缺脚本（88264978/88264979），2 条纯 TOKEN 数据库条目无脚本（正常）。
 
 ### Phase 1 引擎适配（核心）
 - `engine/core-adapter`：封装同步 core；卡组注入（主卡组 / 额外卡组 / 自定义起手排序）；随机种子 → xoshiro256** 四元组；`continuum` 循环。

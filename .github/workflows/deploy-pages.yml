@@ -39,16 +39,21 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends python3-pil
 
-      - name: Cache upstream data & card images
+      - name: Cache upstream vendor data (按固定提交版本隔离)
         uses: actions/cache@v4
         with:
           path: |
             downloads
             vendor
-            public/cards
-          key: vendor-images-${{ hashFiles('scripts/pinned-sources.mjs', 'scripts/fetch-card-images.py') }}
+          key: vendor-${{ hashFiles('scripts/pinned-sources.mjs', 'scripts/fetch-vendor.sh') }}
+
+      - name: Cache card images (新卡只补下载缺失卡图)
+        uses: actions/cache@v4
+        with:
+          path: public/cards
+          key: images-${{ hashFiles('scripts/fetch-card-images.py', 'scripts/pinned-sources.mjs') }}
           restore-keys: |
-            vendor-images-
+            images-
 
       - name: Install dependencies
         run: npm ci --no-audit --no-fund

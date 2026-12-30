@@ -171,7 +171,7 @@ src/
 
 - 重放的确定性依赖引擎在相同输入下可复现；已对测试覆盖的场景验证（单元/集成/E2E）。若脚本使用非确定性来源（未覆盖的极端卡牌），回退功能会在检测到提示不一致时中止并提示。
 - 引擎绑定库固定设置 `enableUnsafeLibraries: true`（允许 Lua 脚本使用部分标准库）。我们仅加载固定提交的可信脚本包，不接受用户上传脚本；此行为记录于第三方说明。
-- 未导入 unofficial/rush/skill 脚本与对应数据库，卡池范围为 BabelCDB `cards.cdb` 的 14,794 张。
+- 未导入 unofficial/rush/skill 脚本与对应数据库，卡池范围为 BabelCDB `cards.cdb` 与全部 `release-*.cdb`（已正式发售卡包）合并的 14,962 张；未发售的 `prerelease-*.cdb` 也未导入。
 - 上游数据缺口：88264978/88264979 无脚本（见 `docs/DATA_COVERAGE.md`）。
 - 卡图：默认使用程序生成的通用占位卡面（`src/components/CardFace.tsx`）；未接入任何外部卡图源。
 - 真机浏览器（iOS Safari / Android Chrome / Firefox）与 Docker/Nginx 运行时未在本环境实测，详见 `docs/TEST_REPORT.md` §6。

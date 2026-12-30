@@ -123,7 +123,7 @@ npm run build                                                      # 恢复默�
 
 ### 3.4 限制与注意事项
 
-- **体积**：`dist/` 约 352MB（卡图约 270MB + 数据/脚本/引擎），低于 GitHub Pages 站点 1GB 上限；单文件最大为 `data/scripts.pack`（32MB，低于 100MB 限制）。仓库本身只包含源码，体积很小。
+- **体积**：`dist/` 约 357MB（卡图约 274MB + 数据/脚本/引擎），低于 GitHub Pages 站点 1GB 上限；单文件最大为 `data/scripts.pack`（32MB，低于 100MB 限制）。仓库本身只包含源码，体积很小。
 - **流量**：Pages 对公开站点有约 100GB/月的软性带宽建议。首次冷访问约 12MB（WASM + i18n 文本 + 脚本包 gz；i18n 与脚本包由 Service Worker 缓存后不再重复下载），卡图按需加载（平均约 19KB/张）。个人练习足够；若面向大量用户公开分享请留意。
 - **不想托管卡图**：删除工作流中的 `Fetch card images` 一步并重新部署即可，站点自动回退为占位卡面，产物降到约 80MB，其余功能不变（卡图版权归权利人所有，仅在有权使用时启用）。
 - **无自定义响应头**：Pages 不支持自定义 CSP/HSTS 等响应头；`sw.js` 为静态文件（GitHub Pages 默认 `max-age=600`，客户端每小时 `reg.update()` 检查更新）；离线 / PWA 功能在 HTTPS 下可用。若需要严格的自定义头与缓存策略，请使用 §2 Nginx 或 §4 Docker 部署。
@@ -163,7 +163,7 @@ docker compose up -d --build     # 重新构建镜像并滚动替换容器
 2. `curl -I http://<host>/wasm/ocgcore.sync.wasm` 的 `Content-Type` 为 `application/wasm`。
 3. `curl -I http://<host>/data/version.json` 返回 200；内容中的 `dataVersion` 与 `dist/sw-version.json` 一致。
 4. `curl -I http://<host>/cards/89631139.webp` 返回 200 且 `Content-Type: image/webp`；页面中手牌/卡组列表应显示简体中文卡图（若 404，则回退为占位卡面）。
-5. 浏览器（HTTPS）打开：首页显示「数据库卡牌 14,794 / 效果脚本 13,785」；进入练习 → 开始练习 → 应加载引擎并出现第 1 回合手牌（卡面为中文卡图）。
+5. 浏览器（HTTPS）打开：首页显示「数据库卡牌 14,962 / 效果脚本 13,869」；进入练习 → 开始练习 → 应加载引擎并出现第 1 回合手牌（卡面为中文卡图）。
 6. “设置与数据” → 点击“下载 / 缓存全部离线数据” → 显示“离线数据已就绪 12 / 12 项” → 断网刷新仍可进入离线决斗。
 7. DevTools → Application → Service Workers 中可见 `/sw.js` 为 activated；Cache Storage 中存在 `cts-*` 缓存。
 

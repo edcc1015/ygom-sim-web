@@ -28,14 +28,38 @@ function openDb(file) {
 }
 
 // ---------- 1. 读取 CDB ----------
-const babelDb = openDb(P('downloads/cards.cdb'))
-babelDb.exec('PRAGMA query_only = ON')
-const datasStmt = babelDb.prepare('SELECT * FROM datas')
-datasStmt.setReadBigInts(true)
-const datas = datasStmt.all()
+// 卡池 = vendor/BabelCDB/cards.cdb（主体） + 全部 release-*.cdb（已正式发售、使用官方卡号但尚未并入 cards.cdb 的卡包）。
+// 不包含 prerelease-*.cdb（未发售的临时卡号）、unofficial / rush / skills 数据库。
+const babelDir = P('vendor/BabelCDB')
+const datas = []
 const babelTexts = new Map()
-for (const t of babelDb.prepare('SELECT * FROM texts').all()) babelTexts.set(Number(t.id), t)
-babelDb.close()
+const seenIds = new Set()
+const releaseFiles = []
+function loadCdb(file, isRelease) {
+  const db = openDb(file)
+  const stmt = db.prepare('SELECT * FROM datas')
+  stmt.setReadBigInts(true)
+  let added = 0
+  for (const d of stmt.all()) {
+    const id = Number(d.id)
+    if (seenIds.has(id)) continue
+    seenIds.add(id)
+    datas.push(d)
+    added++
+  }
+  for (const t of db.prepare('SELECT * FROM texts').all()) {
+    const id = Number(t.id)
+    if (isRelease && babelTexts.has(id)) continue
+    babelTexts.set(id, t)
+  }
+  db.close()
+  return added
+}
+loadCdb(path.join(babelDir, 'cards.cdb'), false)
+for (const f of fs.readdirSync(babelDir).filter((n) => /^release-.*\.cdb$/.test(n)).sort()) {
+  const n = loadCdb(path.join(babelDir, f), true)
+  releaseFiles.push({ file: f, cards: n })
+}
 
 const zhDb = openDb(P('downloads/zh-CN.cards.cdb'))
 const zhTexts = new Map()
@@ -256,6 +280,7 @@ const version = {
     scripts: scriptCount,
     lflists: lflists.length,
   },
+  releaseSets: releaseFiles,
   sizes: { zhI18n: zhSize, enI18n: enSize, engineBin: engineBuf.length, scriptsPack: pack.buf.length, scriptsPackGz: gz.length },
   hashes,
 }

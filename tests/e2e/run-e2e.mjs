@@ -213,8 +213,8 @@ async function scenarioA(browser) {
     await page.getByText('卡组展开训练模拟器').first().waitFor({ timeout: 20000 })
     await page.getByText('数据库卡牌').waitFor({ timeout: 20000 })
     const text = await page.locator('body').innerText()
-    assert(text.includes('14,794'), '未显示卡牌总数 14,794')
-    assert(text.includes('13,785'), '未显示脚本总数 13,785')
+    assert(text.includes('14,962'), '未显示卡牌总数 14,962')
+    assert(text.includes('13,869'), '未显示脚本总数 13,869')
   })
   await step('首页截图（390×844）', async () => { await page.waitForTimeout(400); await shot(page, '01-home-390x844') })
 

@@ -3,7 +3,7 @@
 移动端竖屏优先的游戏王卡组构筑、起手测试、展开练习与手坑应对训练工具。规则完全由真实的 **OCGCore 11.0**（EDOPro `ygopro-core` 经 `ocgcore-wasm@0.1.7` 编译的 WebAssembly 版本）在 Web Worker 中执行；纯前端静态站点，可离线使用（PWA）。
 
 - **卡牌文本、效果脚本、禁限卡表来自固定版本的开源数据**；卡图（简体中文卡面，WebP）为可选的本地资源，由下载脚本从第三方社区图源（MyCard CDN 优先、YGOPRODeck 备用）按卡牌 ID 获取并压缩到 `public/cards/`，不随仓库分发；未下载卡图时自动回退为程序生成的通用占位卡面（详见 `THIRD_PARTY_NOTICES.md` 与「卡图」章节）。
-- **全卡池**：`ProjectIgnis/BabelCDB cards.cdb` 的 14,794 张卡牌，13,785 个效果脚本全部随站点分发（打包为单一 `scripts.pack.gz`，约 5.2MB），简体中文文本覆盖 14,792 张（其余 2 条为数据库中的纯 TOKEN 占位条目，回退英文）。
+- **全卡池**：`ProjectIgnis/BabelCDB` 的 `cards.cdb` 与已正式发售的 `release-*.cdb` 合并共 14,962 张卡牌，13,869 个效果脚本全部随站点分发（打包为单一 `scripts.pack.gz`，约 5.3MB），简体中文文本覆盖 14,960 张（其余 2 条为数据库中的纯 TOKEN 占位条目，回退英文）。
 - **不是“少量测试卡”的演示**：Worker 内为全部脚本与卡牌数据，任选卡牌数据库中的卡组均可运行。数据覆盖率与逐卡初始化校验见 `docs/DATA_COVERAGE.md`。
 
 ## 功能一览
@@ -68,17 +68,17 @@ npm run build && npm run test:e2e   # 端到端测试（Playwright + 本机 Chro
 npm run data:check       # 重新生成卡牌数据覆盖率报告 docs/DATA_COVERAGE.md
 ```
 
-最近一次实际运行结果见 `docs/TEST_REPORT.md`（单元/集成 173 项全部通过；E2E 38 步全部通过；截图位于 `docs/screenshots/`）。
+最近一次实际运行结果见 `docs/TEST_REPORT.md`（单元/集成 176 项全部通过；E2E 38 步全部通过；截图位于 `docs/screenshots/`）。
 
 ## 数据资源说明
 
 | 文件（`public/data/`） | 说明 |
 | --- | --- |
-| `cards.engine.bin` | 14,794 张卡的引擎数值（code/alias/type/level/attribute/race/attack/defense/lscale/rscale/link_marker/setcodes/ot/category），每卡 48 字节 |
+| `cards.engine.bin` | 14,962 张卡（`cards.cdb` + `release-*.cdb`）的引擎数值（code/alias/type/level/attribute/race/attack/defense/lscale/rscale/link_marker/setcodes/ot/category），每卡 48 字节 |
 | `cards.i18n.zh-CN.bin` / `en-US.bin` | 卡名、效果文本、脚本字符串（str1–str16）；按需切片解码 |
 | `strings.zh-CN.json` / `en-US.json` | `!system` / `!victory` / `!setname` / `!counter` |
 | `lflists.json` | 8 个禁限卡表（OCG / TCG / World / GOAT / Speed / Rush 等） |
-| `scripts.pack.gz` | 13,785 个 Lua 脚本的二进制打包（gzip 后约 5.2MB；Worker 内解压为 32MB 缓冲区按名同步切片） |
+| `scripts.pack.gz` | 13,869 个 Lua 脚本的二进制打包（gzip 后约 5.3MB；Worker 内解压为 32MB 缓冲区按名同步切片） |
 | `version.json` | 数据版本号、上游提交、各文件 SHA-256、计数与体积 |
 | `card-images.json` | 本地卡图清单（`{ version, format:'webp', width, count, codes:[...] }`）；文件不存在时界面使用占位卡面 |
 | `../cards/<id>.webp`（即 `public/cards/`） | 卡图文件（宽 280px WebP，平均约 19KB/张），由 `npm run images:fetch`（`scripts/fetch-card-images.py`）生成，不纳入 Git 仓库；Service Worker 在浏览时按需缓存（`/cards/`），不随安装预缓存 |
@@ -136,7 +136,7 @@ PLAN.md  ARCHITECTURE.md  THIRD_PARTY_NOTICES.md  LICENSE
 
 - **未在真机/移动浏览器上实测**：自动化与截图均在桌面级 Chromium（headless shell）中模拟移动视口（360×800、390×844、430×932）完成；iOS Safari、Android Chrome、Firefox 的实际运行未验证（代码未使用 JSPI/SharedArrayBuffer 等实验特性，但请以真机测试为准）。Hover 不参与任何必要操作。
 - **卡图来源与授权**：卡图由可选脚本从第三方社区图源按卡牌 ID 下载并本地缓存（简体中文卡面），版权归 Konami/集英社等权利人所有；如无相应使用授权，请不要运行 `npm run images:fetch`（站点将使用程序生成的通用占位卡面，功能完全一致）。
-- **卡牌效果覆盖**：全部 13,785 个脚本已由真实引擎逐卡加载并执行 `initial_effect` 校验（14,790/14,794 成功；2 张上游缺脚本：88264978/88264979「真红眼暗钢龙」异画，2 条纯 TOKEN 条目无脚本属正常）；但**未逐卡验证全部 14,794 张卡在每种对局情形下的效果结算**。集成测试覆盖了代表性卡牌与全部召唤方式（详见 `docs/TEST_REPORT.md`）。
+- **卡牌效果覆盖**：全部 13,869 个脚本已由真实引擎逐卡加载并执行 `initial_effect` 校验（14,958/14,962 成功；2 张上游缺脚本：88264978/88264979「真红眼暗钢龙」异画，2 条纯 TOKEN 条目无脚本属正常）；但**未逐卡验证全部 14,962 张卡在每种对局情形下的效果结算**。集成测试覆盖了代表性卡牌与全部召唤方式（详见 `docs/TEST_REPORT.md`）。
 - **未导入 unofficial / rush / skill / pre-errata 脚本**（对应卡牌不在 `cards.cdb` 中）。
 - **重放确定性**：在相同版本/配置/输入下经集成测试与 E2E 验证；若未来脚本使用非确定性来源（如 `os.time`），回退或复盘会在提示不一致时中止并提示。记录跨数据版本重放时给出警告。
 - **被动对手**不做智能决策：仅按引擎允许的放弃/结束操作处理，强制选择时使用默认合法项并在日志标注。

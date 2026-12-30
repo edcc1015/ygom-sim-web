@@ -224,8 +224,9 @@ const report = {
   notes: [
     '通常怪兽（无异能的通常怪兽及通常融合/同调等）与衍生物不需要独立脚本，不计入缺失。',
     '带有 alias 的卡牌会沿别名链解析共享的效果脚本。',
-    'pre-release 目录下的预发布脚本一并随站点分发，但未出现在当前 cards.cdb 中的预发布卡牌不在本次统计内。',
-    'unofficial 目录（动漫/漫画/游戏原创卡）与 rush 目录未被导入，因为 BabelCDB cards.cdb 不包含这些卡牌。',
+    '卡池由 BabelCDB 的 cards.cdb 与全部 release-*.cdb（已正式发售、使用官方卡号但尚未并入 cards.cdb 的卡包）合并而成；prerelease-*.cdb（未发售的临时卡号）未导入。',
+    'pre-release 目录下的预发布脚本一并随站点分发，但未出现在卡池中的预发布卡牌不在本次统计内。',
+    'unofficial 目录（动漫/漫画/游戏原创卡）、rush、skill、goat 等数据库与脚本未被导入。',
   ],
 }
 fs.mkdirSync(P('reports'), { recursive: true })
@@ -240,7 +241,7 @@ const md = `# 卡牌数据覆盖率报告
 | 组件 | 版本 / 提交 | 许可证 |
 | --- | --- | --- |
 | 引擎 | ocgcore-wasm ${SOURCES['ocgcore-wasm'].version}（ygopro-core @ \`${SOURCES['ocgcore-wasm'].coreCommit.slice(0, 10)}\`） | MIT / AGPL-3.0 |
-| 卡牌数据库 | ProjectIgnis/BabelCDB \`cards.cdb\` @ \`${SOURCES.BabelCDB.commit.slice(0, 10)}\` | 见仓库说明 |
+| 卡牌数据库 | ProjectIgnis/BabelCDB \`cards.cdb\`${(version.releaseSets || []).map((r) => ` + \`${r.file}\``).join('')} @ \`${SOURCES.BabelCDB.commit.slice(0, 10)}\` | 见仓库说明 |
 | 效果脚本 | ProjectIgnis/CardScripts @ \`${SOURCES.CardScripts.commit.slice(0, 10)}\` | AGPL-3.0 |
 | 中文文本 | mycard/ygopro-database zh-CN @ \`${SOURCES['mycard/ygopro-database'].commit.slice(0, 10)}\` | 见仓库说明 |
 | 禁限卡表 | ProjectIgnis/LFLists @ \`${SOURCES.LFLists.commit.slice(0, 10)}\` | 见仓库说明 |
