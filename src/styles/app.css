@@ -245,25 +245,40 @@ ul { margin: 0; padding: 0; list-style: none; }
 
 /* ---------- 弹层 ---------- */
 .backdrop {
-  position: fixed; inset: 0; background: rgba(3, 7, 18, 0.66); z-index: 100;
+  position: fixed; inset: 0; background: rgba(3, 7, 18, 0.3); z-index: 100;
   display: flex; align-items: flex-end; justify-content: center;
   animation: fade-in 0.14s ease;
 }
 .backdrop.center { align-items: center; padding: 16px; }
+/* 弹层采用磨砂玻璃效果：半透明深色底 + 背景模糊，决斗时能隐约看到被模糊的场地 */
 .sheet {
   width: 100%; max-width: 560px; max-height: 82dvh;
-  background: var(--bg-2); border: 1px solid var(--line); border-bottom: 0;
+  background: linear-gradient(180deg, rgba(24, 38, 68, 0.52), rgba(13, 22, 42, 0.64));
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(18px) saturate(140%);
+  border: 1px solid rgba(120, 156, 230, 0.34); border-bottom: 0;
   border-radius: 18px 18px 0 0; display: flex; flex-direction: column;
   padding-bottom: var(--safe-bottom);
   animation: slide-up 0.18s ease;
-  box-shadow: 0 -12px 40px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 -12px 40px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 .sheet.tall { max-height: 92dvh; min-height: 60dvh; }
 .modal {
   width: 100%; max-width: 480px; max-height: 84dvh;
-  background: var(--bg-2); border: 1px solid var(--line); border-radius: 16px;
+  background: linear-gradient(180deg, rgba(24, 38, 68, 0.54), rgba(13, 22, 42, 0.66));
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(18px) saturate(140%);
+  border: 1px solid rgba(120, 156, 230, 0.36); border-radius: 16px;
   display: flex; flex-direction: column; overflow: hidden;
   animation: pop-in 0.14s ease;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+/* 玻璃弹层内的列表行/候选项略作半透明，让模糊的场地透出来；不支持的浏览器回退为不透明深色底 */
+.sheet .result-row, .modal .result-row { background: rgba(22, 33, 58, 0.5); }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .sheet, .modal { background: var(--bg-2); }
+  .pick-sheet { background: linear-gradient(180deg, #1a2745, #0e1729) !important; }
+  .chain-popup { background: linear-gradient(180deg, #1c2b4c, #121c33) !important; }
 }
 .sheet-head, .modal-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px 10px; border-bottom: 1px solid var(--line); }
 .sheet-head h3, .modal-head h3 { font-size: 15.5px; font-weight: 700; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -716,21 +731,26 @@ ul { margin: 0; padding: 0; list-style: none; }
 /* 选择面板：覆盖在界面底部的独立浮层（不压缩上方场地），可收起查看场地 */
 .pick-sheet-backdrop {
   position: absolute; inset: 0; z-index: 29; pointer-events: none;
-  background: linear-gradient(180deg, rgba(4, 8, 18, 0) 35%, rgba(4, 8, 18, 0.5) 100%);
+  background: linear-gradient(180deg, rgba(4, 8, 18, 0) 45%, rgba(4, 8, 18, 0.22) 100%);
   animation: fade-in 0.15s ease;
 }
+/* 磨砂玻璃选择面板：半透明底 + 背景模糊，收起/展开时都能透过面板隐约看到场地与手牌 */
 .pick-sheet {
   position: absolute; left: 0; right: 0; bottom: 0; z-index: 30;
   max-width: 560px; margin: 0 auto;
   display: flex; flex-direction: column;
-  background: linear-gradient(180deg, #1a2745, #0e1729);
-  border-top: 1px solid rgba(110, 150, 230, 0.55);
+  background: linear-gradient(180deg, rgba(28, 42, 74, 0.46), rgba(13, 22, 42, 0.62));
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  backdrop-filter: blur(16px) saturate(140%);
+  border-top: 1px solid rgba(140, 175, 245, 0.55);
   border-radius: 18px 18px 0 0;
-  box-shadow: 0 -14px 40px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  box-shadow: 0 -14px 36px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.14);
   padding-bottom: var(--safe-bottom);
   animation: slide-up 0.16s ease;
   touch-action: manipulation;
 }
+.pick-sheet .pick-item { background: rgba(22, 33, 58, 0.52); }
+.pick-sheet .pick-item.on { background: rgba(61, 220, 151, 0.2); }
 .pick-sheet.collapsed { box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.5); }
 .pick-sheet-head {
   display: flex; align-items: center; gap: 8px; flex: none;
@@ -790,18 +810,22 @@ ul { margin: 0; padding: 0; list-style: none; }
 .chain-popup-backdrop {
   position: absolute; inset: 0; z-index: 55;
   display: flex; align-items: center; justify-content: center;
-  padding: 24px; background: rgba(4, 8, 18, 0.45);
+  padding: 24px; background: rgba(4, 8, 18, 0.14);
   animation: fade-in 0.12s ease;
 }
+/* 磨砂玻璃连锁确认小弹窗：半透明底 + 背景模糊，透过弹窗可见被模糊的决斗场地 */
 .chain-popup {
   width: min(340px, 90vw); max-height: 72dvh; overflow-y: auto;
   display: flex; flex-direction: column; gap: 8px;
   padding: 14px 14px 12px; border-radius: 16px;
-  background: linear-gradient(180deg, #1c2b4c, #121c33);
-  border: 1px solid rgba(255, 200, 87, 0.62);
-  box-shadow: 0 14px 44px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(0, 0, 0, 0.3);
+  background: linear-gradient(180deg, rgba(30, 46, 82, 0.5), rgba(14, 24, 46, 0.62));
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(18px) saturate(140%);
+  border: 1px solid rgba(255, 200, 87, 0.68);
+  box-shadow: 0 14px 44px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 0 0 1px rgba(0, 0, 0, 0.25);
   animation: pop-in 0.14s ease; touch-action: manipulation;
 }
+.chain-popup .cp-list .pick-item { background: rgba(22, 33, 58, 0.5); }
 .chain-popup .cp-chain {
   font-size: 11px; color: var(--gold); font-weight: 700; text-align: center; line-height: 1.4;
   overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;

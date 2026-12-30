@@ -430,6 +430,12 @@ async function scenarioA(browser) {
     assert(boardAfter.height >= boardBefore.height - 1, `选择浮层不应压缩场地高度：${boardBefore.height} -> ${boardAfter.height}`)
     const sheetPos = await sheet.evaluate((el) => getComputedStyle(el).position)
     assert(sheetPos === 'absolute', `选择面板应为独立浮层（position: absolute），实际 ${sheetPos}`)
+    const glass = await sheet.evaluate((el) => {
+      const cs = getComputedStyle(el)
+      return { bf: cs.backdropFilter || cs.webkitBackdropFilter || '', bg: cs.backgroundImage || cs.backgroundColor }
+    })
+    assert(glass.bf.includes('blur'), `选择面板应为磨砂玻璃效果（backdrop-filter: blur），实际 ${JSON.stringify(glass)}`)
+    assert(/rgba\([^)]*0\.\d+\)/.test(glass.bg), `选择面板背景应为半透明：${glass.bg}`)
     const thumbCount = await page.locator('[data-testid="pick-sheet"] .pick-thumb img.gc-img').count()
     assert(thumbCount >= 1, '选卡面板中的候选项应带卡牌卡图')
     await page.waitForTimeout(300)
@@ -578,6 +584,14 @@ async function scenarioB(browser) {
     await popup.locator('[data-testid="chain-popup-cards"] img.gc-img').first().waitFor({ timeout: 4000 })
     const popupImgs = await popup.locator('[data-testid="chain-popup-cards"] img.gc-img').count()
     assert(popupImgs >= 2, `连锁弹窗应显示可发动卡牌的卡图，实际 ${popupImgs} 张`)
+    // 弹窗为磨砂玻璃：半透明背景 + 背景模糊（可隐约看到背后场地）
+    // data-testid="chain-popup" 位于外层遮罩（.chain-popup-backdrop），磨砂玻璃在内部 .chain-popup 弹窗上
+    const chainGlass = await popup.locator('.chain-popup').first().evaluate((el) => {
+      const cs = getComputedStyle(el)
+      return { bf: cs.backdropFilter || cs.webkitBackdropFilter || '', bg: cs.backgroundImage || cs.backgroundColor }
+    })
+    assert(chainGlass.bf.includes('blur'), `连锁弹窗应为磨砂玻璃效果：${JSON.stringify(chainGlass)}`)
+    assert(/rgba\([^)]*0\.\d+\)/.test(chainGlass.bg), `连锁弹窗背景应为半透明：${chainGlass.bg}`)
     await page.waitForTimeout(350)
     await shot(page, '13-duel-chain-popup-390x844')
     await popup.locator('[data-testid="chain-activate-btn"]').click()
