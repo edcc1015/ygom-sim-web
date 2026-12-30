@@ -511,13 +511,21 @@ async function scenarioB(browser) {
     await popup.waitFor({ timeout: 8000 })
     const popupText = await popup.innerText()
     assert(popupText.includes('是否连锁发动效果') && popupText.includes('灰流丽') && popupText.includes('不发动'), `连锁弹窗内容异常：${popupText.replace(/\n+/g, ' | ').slice(0, 160)}`)
-    await page.waitForTimeout(250)
+    // 弹窗附上可发动卡牌的卡图（两张手牌灰流丽）
+    await popup.locator('[data-testid="chain-popup-cards"] img.gc-img').first().waitFor({ timeout: 4000 })
+    const popupImgs = await popup.locator('[data-testid="chain-popup-cards"] img.gc-img').count()
+    assert(popupImgs >= 2, `连锁弹窗应显示可发动卡牌的卡图，实际 ${popupImgs} 张`)
+    await page.waitForTimeout(350)
     await shot(page, '13-duel-chain-popup-390x844')
     await popup.locator('[data-testid="chain-activate-btn"]').click()
     // 有两张灰流丽可发动 → 进入效果选择列表
     const ashItem = popup.locator('[data-testid="chain-effect-item"]', { hasText: '灰流丽' }).first()
     await ashItem.waitFor({ timeout: 5000 })
-    await page.waitForTimeout(200)
+    // 效果选择列表的每一项同样附上卡图
+    await ashItem.locator('img.gc-img').waitFor({ timeout: 4000 })
+    const listImgs = await popup.locator('[data-testid="chain-effect-item"] img.gc-img').count()
+    assert(listImgs >= 2, `效果选择列表应显示卡图，实际 ${listImgs} 张`)
+    await page.waitForTimeout(350)
     await shot(page, '13b-duel-chain-select-390x844')
     await ashItem.click()
     // 灰流丽连锁后，回合玩家若持有速攻魔法会再次弹出连锁确认：选择不发动

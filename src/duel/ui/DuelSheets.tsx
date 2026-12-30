@@ -2,6 +2,8 @@ import { useState, type ReactNode } from 'react'
 import type { CardDatabase } from '../../cards/card-db'
 import { cardTypeLabel, positionLabel } from '../../cards/constants'
 import { Sheet } from '../../components/Sheet'
+import { CardFace } from '../../components/CardFace'
+import { useAppStore } from '../../app/app-store'
 import { TypeDot } from '../../components/CardFace'
 import { useDuelStore } from '../state/store'
 import type { CardInstance, Seat } from '../state/types'
@@ -126,14 +128,33 @@ export function ActionSheet(props: {
   open: boolean
   title: ReactNode
   subtitle?: ReactNode
+  /** 若提供卡牌 ID，则在面板顶部显示该卡的卡图与信息 */
+  cardCode?: number
   actions: CardActionItem[]
   emptyText?: string
   onDetail?: () => void
   onClose: () => void
 }) {
+  const db = useAppStore((s) => s.db)
   return (
     <Sheet open={props.open} title={props.title} onClose={props.onClose}>
-      {props.subtitle && <div className="small muted" style={{ marginBottom: 8 }}>{props.subtitle}</div>}
+      {props.cardCode && db ? (
+        <div className="as-card-row">
+          <div className="as-card-face"><CardFace db={db} code={props.cardCode} /></div>
+          <div className="col grow" style={{ gap: 4, minWidth: 0 }}>
+            <div className="as-card-name">{db.name(props.cardCode)}</div>
+            {props.subtitle && <div className="small muted">{props.subtitle}</div>}
+            <div className="chips">
+              <span className="chip">{cardTypeLabel(db.get(props.cardCode)?.type ?? 0)}</span>
+              {db.text(props.cardCode, 'zh-CN')?.name && db.text(props.cardCode, 'en-US')?.name && (
+                <span className="chip ellipsis" style={{ maxWidth: '100%' }}>{db.text(props.cardCode, 'en-US')?.name}</span>
+              )}
+            </div>
+          </div>
+        </div>
+      ) : (
+        props.subtitle && <div className="small muted" style={{ marginBottom: 8 }}>{props.subtitle}</div>
+      )}
       <div className="btn-col">
         {props.actions.map((a) => (
           <button key={a.key} className={`btn ${a.tone === 'primary' ? 'primary' : ''}`} style={{ justifyContent: 'flex-start', minHeight: 48, whiteSpace: 'normal', textAlign: 'left', height: 'auto', padding: '8px 12px' }} onClick={a.onSelect}>

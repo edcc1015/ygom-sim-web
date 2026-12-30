@@ -3,6 +3,7 @@ import { cardMatchesOpcode, OcgLocation } from 'ocgcore-wasm'
 import { useAppStore } from '../app/app-store'
 import { navigate } from '../app/router'
 import { CardDetailSheet } from '../components/CardDetailSheet'
+import { CardFace } from '../components/CardFace'
 import { Sheet } from '../components/Sheet'
 import { toast } from '../components/Toast'
 import { CardPickerSheet } from '../components/CardPickerSheet'
@@ -984,7 +985,8 @@ export function DuelPage() {
                   <div className="cp-title">选择要发动的效果</div>
                   <div className="cp-list">
                     {selects.map((c, i) => (
-                      <button key={`${i}-${c.code}-${c.sequence}-${c.controller}`} className="pick-item" data-testid="chain-effect-item" onClick={() => submit(Response.chain(i))} disabled={busy}>
+                      <button key={`${i}-${c.code}-${c.sequence}-${c.controller}`} className="pick-item" data-testid="chain-effect-item" data-code={c.code} onClick={() => submit(Response.chain(i))} disabled={busy}>
+                        <div className="cp-thumb"><CardFace db={db} code={c.code} /></div>
                         <div className="grow col" style={{ gap: 1 }}>
                           <span className="pname">{db.name(c.code)} <span className="tiny mute">· {locShort(c.location)}</span></span>
                           <span className="pdesc">{c.description || (c.location === OcgLocation.HAND ? '从手牌发动' : '发动效果')}</span>
@@ -1003,6 +1005,28 @@ export function DuelPage() {
               ) : (
                 <>
                   <div className="cp-title">{!hasSelects ? (prompt.forced ? '必须处理当前效果' : '是否连锁发动效果？') : prompt.forced ? '必须连锁发动效果' : '是否连锁发动效果？'}</div>
+                  {hasSelects ? (
+                    <div className="cp-cards" data-testid="chain-popup-cards" aria-label="可发动的卡牌">
+                      {selects.map((c, i) => (
+                        <div key={`${i}-${c.code}-${c.controller}-${c.sequence}`} className="cp-card" title={`${db.name(c.code)} · ${locShort(c.location)}`} data-code={c.code}>
+                          <div className="cp-card-face"><CardFace db={db} code={c.code} /></div>
+                          <span className="cp-card-loc">{locShort(c.location)}{(c.location === OcgLocation.MZONE || c.location === OcgLocation.SZONE) ? ` ${c.sequence + 1}` : ''}</span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : snapshot.chain.length > 0 ? (
+                    (() => {
+                      const top = snapshot.chain[snapshot.chain.length - 1]
+                      return (
+                        <div className="cp-cards" data-testid="chain-popup-cards" aria-label="当前连锁顶的卡牌">
+                          <div className="cp-card" title={`${db.name(top.code)} · 连锁 ${top.chainLink}`} data-code={top.code}>
+                            <div className="cp-card-face"><CardFace db={db} code={top.code} /></div>
+                            <span className="cp-card-loc">C{top.chainLink} · 当前连锁顶</span>
+                          </div>
+                        </div>
+                      )
+                    })()
+                  ) : null}
                   <div className="cp-sub">
                     {seatLabel(prompt.player)}的优先权 · {hasSelects ? `可发动：${selects.map((c) => `「${db.name(c.code)}」`).join('、')}` : '当前没有可发动的效果'}
                   </div>
@@ -1038,6 +1062,7 @@ export function DuelPage() {
       {/* 卡牌操作面板 */}
       <ActionSheet
         open={Boolean(actionInst) && !ended}
+        cardCode={actionInst?.code}
         title={actionInst ? `「${db.name(actionInst.code)}」` : ''}
         subtitle={actionInst ? `${cardTypeLabel(actionInst.type || (db.get(actionInst.code)?.type ?? 0))} · ${locShort(actionInst.location)}${actionInst.location === OcgLocation.MZONE || actionInst.location === OcgLocation.SZONE ? ` ${actionInst.sequence + 1}` : ''}${actionInst.overlayCount ? ` · 超量素材 ${actionInst.overlayCount}` : ''}` : ''}
         actions={actionInst ? actionsFor(actionInst) : []}
