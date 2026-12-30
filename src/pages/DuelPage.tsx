@@ -69,6 +69,7 @@ export function DuelPage() {
   const [announcePickerOpen, setAnnouncePickerOpen] = useState(false)
   const [chainChoiceOpen, setChainChoiceOpen] = useState(false)
   const [pickCollapsed, setPickCollapsed] = useState(false)
+  const [specialSummonOpen, setSpecialSummonOpen] = useState(false)
   const [saving, setSaving] = useState(false)
   const autoSavedRef = useRef(false)
 
@@ -88,6 +89,7 @@ export function DuelPage() {
     setAnnouncePickerOpen(false)
     setChainChoiceOpen(false)
     setPickCollapsed(false)
+    setSpecialSummonOpen(false)
   }, [promptKey])
 
   // 切回页面或首次进入时加载卡组等
@@ -244,6 +246,17 @@ export function DuelPage() {
     return s
   }, [prompt, sel])
 
+  // 当前闲置提示下可直接特殊召唤的卡牌（用于在额外卡组/区域查看器中标记「可特召」并高亮额外卡组按钮）
+  const idleSpecialKeys = useMemo(() => {
+    const s = new Set<string>()
+    if (prompt?.kind !== 'idle') return s
+    for (const r of prompt.specialSummons) {
+      if (r.overlaySequence) continue
+      s.add(r.location === OcgLocation.FZONE ? `${r.controller}:${0x100}:0` : `${r.controller}:${r.location}:${r.sequence}`)
+    }
+    return s
+  }, [prompt])
+
   // ---------------- 交互处理 ----------------
   const toggleSel = (idx: number, max: number) => {
     setSel((cur) => (cur.includes(idx) ? cur.filter((i) => i !== idx) : cur.length >= max ? cur : [...cur, idx]))
@@ -264,17 +277,19 @@ export function DuelPage() {
     }
   }
 
-  const onCardTap = (inst: CardInstance) => {
+  const onCardTap = (inst: CardInstance, fromZoneViewer = false) => {
+    // 从区域查看器（额外卡组/墓地/除外/卡组）点选卡牌后若转为卡牌操作面板或详情，需要先关闭查看器弹层（否则会被其遮挡）
+    const closeZoneViewer = () => { if (fromZoneViewer) setZoneView(null) }
     if (!prompt || busy) {
-      if (!busy) setDetail({ code: inst.code, instance: inst })
+      if (!busy) { closeZoneViewer(); setDetail({ code: inst.code, instance: inst }) }
       return
     }
     switch (prompt.kind) {
       case 'idle':
       case 'battle': {
         const acts = actionsFor(inst)
-        if (acts.length === 0) setDetail({ code: inst.code, instance: inst })
-        else setActionCard(inst)
+        if (acts.length === 0) { closeZoneViewer(); setDetail({ code: inst.code, instance: inst }) }
+        else { closeZoneViewer(); setActionCard(inst) }
         return
       }
       case 'chain': {
@@ -312,6 +327,7 @@ export function DuelPage() {
         return
       }
       default:
+        closeZoneViewer()
         setDetail({ code: inst.code, instance: inst })
     }
   }
@@ -503,11 +519,12 @@ export function DuelPage() {
   const zoneChips = (seat: Seat) => {
     const p = snapshot.players[seat]
     const open = (kind: ZoneKind) => setZoneView({ seat, kind })
+    const canExtraSummon = Boolean(!ended && prompt?.kind === 'idle' && prompt.player === seat && prompt.specialSummons.some((r) => r.location === OcgLocation.EXTRA))
     return (
       <>
         <button className="zone-chip" onClick={() => open('grave')} aria-label="墓地">墓<b>{p.grave.length}</b></button>
         <button className="zone-chip" onClick={() => open('banished')} aria-label="除外区">除<b>{p.banished.length}</b></button>
-        <button className="zone-chip" onClick={() => open('extra')} aria-label="额外卡组">额<b>{p.extra.length}</b></button>
+        <button className={`zone-chip ${canExtraSummon ? 'has-action' : ''}`} onClick={() => open('extra')} aria-label="额外卡组" title={canExtraSummon ? '额外卡组有可特殊召唤的怪兽，点击查看' : '额外卡组'}>额<b>{p.extra.length}</b>{canExtraSummon ? <i className="zone-dot" aria-hidden="true" /> : null}</button>
         <button className="zone-chip" onClick={() => open('deck')} aria-label="主卡组">卡<b>{p.deckCount}</b></button>
         <button className="zone-chip" onClick={() => open('deck')} aria-label="手牌数" style={{ display: 'none' }}>手<b>{p.hand.length}</b></button>
       </>
@@ -535,8 +552,11 @@ export function DuelPage() {
     const who = seatLabel(prompt.player)
     const hint = promptHint || ''
     switch (prompt.kind) {
-      case 'idle':
-        return { main: `${who}行动：点击卡牌操作，或选择下方按钮`, hint }
+      case 'idle': {
+        const spNames = [...new Set(prompt.specialSummons.map((r) => db.name(r.code)))]
+        const spHint = spNames.length ? `可特殊召唤：${spNames.slice(0, 3).map((n) => `「${n}」`).join('、')}${spNames.length > 3 ? ` 等 ${spNames.length} 只` : ''}` : ''
+        return { main: `${who}行动：点击卡牌操作，或选择下方按钮`, hint: hint || spHint }
+      }
       case 'battle':
         return { main: `${who}战斗阶段行动：点击怪兽攻击或发动效果`, hint }
       case 'chain': {
@@ -887,6 +907,9 @@ export function DuelPage() {
     if (prompt.kind === 'idle') {
       return (
         <>
+          {prompt.specialSummons.length > 0 && (
+            <button className="btn gold" data-testid="special-summon-btn" onClick={() => setSpecialSummonOpen(true)} title="可从额外卡组/手牌/场上等特殊召唤的怪兽（如同调、超量、连接、灵摆、融合召唤）">特殊召唤（{prompt.specialSummons.length}）</button>
+          )}
           {prompt.toBp && <button className="btn" onClick={() => submit(Response.idle(SelectIdleCMDAction.TO_BP, null))}>进入战斗阶段</button>}
           {prompt.shuffle && <button className="btn" onClick={() => submit(Response.idle(SelectIdleCMDAction.SHUFFLE, null))}>洗切卡组</button>}
           {prompt.toEp && <button className="btn primary grow" onClick={() => submit(Response.idle(SelectIdleCMDAction.TO_EP, null))}>结束回合</button>}
@@ -1012,6 +1035,39 @@ export function DuelPage() {
         </>
       )}
 
+      {/* 特殊召唤选择面板（同调 / 超量 / 连接 / 灵摆 / 融合等由引擎列入 special_summons 的怪兽） */}
+      <Sheet
+        open={specialSummonOpen && prompt?.kind === 'idle' && !ended}
+        title="选择要特殊召唤的怪兽"
+        onClose={() => setSpecialSummonOpen(false)}
+      >
+        {prompt?.kind === 'idle' && (
+          <div className="col" style={{ gap: 8 }}>
+            <div className="tiny mute">以下怪兽当前可以由引擎合法地特殊召唤（同调 / 超量 / 连接 / 灵摆 / 融合等）。选择后按提示选择素材与放置区域。</div>
+            <div className="pick-list" style={{ maxHeight: '46dvh', overflowY: 'auto' }}>
+              {prompt.specialSummons.map((r, i) => {
+                const card = db.get(r.code)
+                const t = card?.type ?? 0
+                const how = (t & CardType.LINK) ? '连接召唤' : (t & CardType.SYNCHRO) ? '同调召唤' : (t & CardType.XYZ) ? '超量召唤' : (t & CardType.FUSION) ? '融合召唤' : (t & CardType.PENDULUM) ? '灵摆召唤' : '特殊召唤'
+                return (
+                  <button
+                    key={`${i}-${r.code}-${r.controller}-${r.location}-${r.sequence}`} className="pick-item" data-testid="special-summon-item" data-code={r.code}
+                    onClick={() => { setSpecialSummonOpen(false); void submit(Response.idle(SelectIdleCMDAction.SELECT_SPECIAL_SUMMON, i)) }}
+                  >
+                    <div className="pick-thumb"><CardFace db={db} code={r.code} /></div>
+                    <span className="grow col" style={{ gap: 1 }}>
+                      <span className="pname">{db.name(r.code)}</span>
+                      <span className="pdesc">{how} · {locShort(r.location)}{(r.location === OcgLocation.MZONE || r.location === OcgLocation.SZONE) ? ` ${r.sequence + 1}` : ''}</span>
+                    </span>
+                    <span className="badge gold">特殊召唤</span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        )}
+      </Sheet>
+
       {prompt && prompt.kind === 'chain' && !ended && (() => {
         const selects = prompt.selects
         const hasSelects = selects.length > 0
@@ -1124,6 +1180,7 @@ export function DuelPage() {
         db={db} open={Boolean(zoneView)} seat={zoneView?.seat ?? mySeat} kind={zoneView?.kind ?? null}
         seatLabel={seatLabel} revealDecks={config.revealDecks}
         selectableCodes={selectableKeys} selectedKeys={selectedInstKeys}
+        actionableKeys={idleSpecialKeys} actionableLabel="可特召"
         onTapCard={(inst, kind) => {
           if (prompt && prompt.kind === 'card' && prompt.min === 1 && prompt.max === 1) {
             // 单选提示：若点击的是候选项则直接提交并关闭查看器
@@ -1134,7 +1191,7 @@ export function DuelPage() {
             const idx = prompt.selects.findIndex((r) => refMatches(r, inst))
             if (idx >= 0) { setZoneView(null); void submit(Response.tribute([idx])); return }
           }
-          onCardTap(inst)
+          onCardTap(inst, true)
           void kind
         }}
         onLongPressCard={(inst) => setDetail({ code: inst.code, instance: inst })}

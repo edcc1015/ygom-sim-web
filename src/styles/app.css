@@ -616,6 +616,20 @@ ul { margin: 0; padding: 0; list-style: none; }
 .pick-item .pcheck { width: 20px; height: 20px; border-radius: 6px; border: 1.5px solid var(--line); flex: none; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 800; color: #04261a; }
 .pick-item.on .pcheck { background: var(--green); border-color: var(--green); }
 
+/* 额外卡组按钮：有可从额外卡组特殊召唤的怪兽时高亮 */
+.zone-chip.has-action {
+  border-color: rgba(255, 200, 87, 0.85); color: var(--gold);
+  box-shadow: 0 0 10px rgba(255, 200, 87, 0.3);
+}
+.zone-chip.has-action b { color: var(--gold); }
+.zone-chip .zone-dot {
+  display: inline-block; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--gold); margin-left: 2px; box-shadow: 0 0 6px rgba(255, 200, 87, 0.9);
+  animation: pulse-dot 1.4s ease-in-out infinite;
+}
+@keyframes pulse-dot { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.45; transform: scale(0.8); } }
+.no-anim .zone-chip .zone-dot { animation: none; }
+
 /* 选择面板：覆盖在界面底部的独立浮层（不压缩上方场地），可收起查看场地 */
 .pick-sheet-backdrop {
   position: absolute; inset: 0; z-index: 29; pointer-events: none;

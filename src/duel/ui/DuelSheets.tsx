@@ -22,6 +22,9 @@ export function ZoneViewerSheet(props: {
   seatLabel: (seat: number) => string
   revealDecks: boolean
   selectableCodes?: Set<string> | null
+  /** 在当前提示下可以直接操作（如可从额外卡组特殊召唤）的卡牌 key 集合，行内显示金色标记 */
+  actionableKeys?: Set<string> | null
+  actionableLabel?: string
   selectedKeys?: Set<string>
   onTapCard: (inst: CardInstance, zone: ZoneKind) => void
   onLongPressCard: (inst: CardInstance) => void
@@ -86,6 +89,7 @@ export function ZoneViewerSheet(props: {
                   </div>
                 </div>
                 {selectable && <span className="badge">可选</span>}
+                {props.actionableKeys?.has(inst.key) && <span className="badge gold" data-testid="zone-actionable-badge">{props.actionableLabel ?? '可操作'}</span>}
                 {!hidden && (
                   <button
                     className="btn xs"

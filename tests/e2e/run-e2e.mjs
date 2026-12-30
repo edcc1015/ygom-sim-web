@@ -793,6 +793,135 @@ async function scenarioE(browser) {
   await ctx.close()
 }
 
+// ============================ 场景 F：同调召唤（特殊召唤按钮 / 额外卡组查看器） ============================
+async function scenarioF(browser) {
+  console.log('\n[场景 F] 同调召唤：特殊召唤按钮 → 选择废品战士 → 选择素材 → 额外怪兽区 → 表示形式')
+  const { ctx, page } = await newPage(browser, { width: 390, height: 844 })
+  await page.goto(baseUrl + '/#/practice', { waitUntil: 'domcontentloaded' })
+  await step('配置：示例卡组 + 二重召唤/废品同调士/火焰毒蛇起手，开始决斗', async () => {
+    await page.getByText('＋ 选择卡牌').first().waitFor({ timeout: 12000 })
+    await page.waitForTimeout(600)
+    await page.locator('select.select').nth(0).selectOption({ label: '示例卡组 · 融合/同调/超量/连接（主 40 / 额外 6）' })
+    const handRow = page.locator('.row.between', { hasText: '初始手牌张数' })
+    for (let i = 0; i < 2; i++) { await handRow.locator('.stepper button').first().click(); await page.waitForTimeout(80) }
+    await addCustomCards(page, [43422537, 63977008, 2830619])
+    await page.locator('.page-footer .btn.primary').click()
+    await page.locator('.duel-page').waitFor({ timeout: 40000 })
+    await page.locator('.duel-hand-card').first().waitFor({ timeout: 15000 })
+    await waitIdlePrompt(page)
+    assert((await page.locator('.duel-hand-card').count()) === 3, '起手应为 3 张')
+  })
+  await step('发动二重召唤并通常召唤废品同调士（调整）与火焰毒蛇（2 星非调整）', async () => {
+    // 二重召唤
+    await page.locator('.duel-hand-card .gcard', { hasText: '二重召唤' }).first().click()
+    await clickActionAndPlace(page, '发动 二重召唤')
+    await passOptionalChains(page)
+    await waitIdlePrompt(page)
+    // 通常召唤废品同调士
+    await page.locator('.duel-hand-card .gcard', { hasText: '废品同调士' }).first().click()
+    await clickAction(page, '通常召唤 废品同调士')
+    await page.locator('.duel-cell.highlight').first().waitFor({ timeout: 5000 })
+    await page.locator('.duel-cell.highlight').first().click()
+    await page.locator('.duel-cell .gcard', { hasText: '废品同调士' }).first().waitFor({ timeout: 6000 })
+    await passOptionalChains(page)
+    await waitIdlePrompt(page)
+    // 通常召唤火焰毒蛇
+    await page.locator('.duel-hand-card .gcard', { hasText: '火焰毒蛇' }).first().click()
+    await clickAction(page, '通常召唤 火焰毒蛇')
+    await page.locator('.duel-cell.highlight').first().waitFor({ timeout: 5000 })
+    await page.locator('.duel-cell.highlight').first().click()
+    await page.locator('.duel-cell .gcard', { hasText: '火焰毒蛇' }).first().waitFor({ timeout: 6000 })
+    await passOptionalChains(page)
+    await waitIdlePrompt(page)
+    const fieldText = await page.locator('.duel-board').innerText()
+    assert(fieldText.includes('废品同调士') && fieldText.includes('火焰毒蛇'), '场上应有废品同调士与火焰毒蛇')
+    // 可特殊召唤的入口与提示
+    const spBtn = page.locator('[data-testid="special-summon-btn"]')
+    await spBtn.waitFor({ timeout: 4000 })
+    assert((await spBtn.innerText()).includes('特殊召唤'), '底部操作栏应出现「特殊召唤」按钮')
+    const promptBox = await page.locator('.duel-bottom .duel-prompt-box').innerText()
+    assert(promptBox.includes('可特殊召唤') && promptBox.includes('废品战士'), `提示区应显示可特殊召唤的怪兽：${promptBox.replace(/\n+/g, ' | ')}`)
+    const extraChip = page.locator('.duel-player-bar .zone-chip.has-action', { hasText: '额' })
+    assert((await extraChip.count()) === 1, '额外卡组按钮应高亮（提示有可特殊召唤的怪兽）')
+    await page.waitForTimeout(250)
+    await shot(page, '24-synchro-ready-390x844')
+    return '特殊召唤按钮 + 额外卡组高亮 + 提示「可特殊召唤：「废品战士」」'
+  })
+  await step('额外卡组查看器标记「可特召」，点选废品战士弹出操作面板（不再被查看器遮挡）', async () => {
+    // 打开己方额外卡组查看器
+    await page.locator('.duel-player-bar .zone-chip', { hasText: '额' }).last().click()
+    await page.locator('.sheet').waitFor({ timeout: 3000 })
+    await page.waitForTimeout(250)
+    const sheetText = await page.locator('.sheet').innerText()
+    assert(sheetText.includes('废品战士'), '额外卡组查看器应列出废品战士')
+    const badge = page.locator('.sheet [data-testid="zone-actionable-badge"]', { hasText: '可特召' })
+    assert((await badge.count()) >= 1, '额外卡组查看器应对可特召的怪兽显示「可特召」标记')
+    await shot(page, '24a-extra-viewer-390x844')
+    // 点击废品战士的缩略图 → 查看器关闭并弹出卡牌操作面板
+    await page.locator('.sheet button[aria-label="废品战士"]').first().click()
+    const actionBtn = page.locator('.sheet .btn', { hasText: '特殊召唤 废品战士' }).first()
+    await actionBtn.waitFor({ timeout: 4000 })
+    assert((await page.locator('.sheet').count()) === 1, '点击额外卡组中的怪兽后应只显示操作面板（查看器已关闭）')
+    await page.waitForTimeout(250)
+    await shot(page, '24b-card-action-extra-390x844')
+    // 取消操作面板，改用底部「特殊召唤」按钮
+    await page.locator('.sheet-head button[aria-label="关闭"]').click()
+    await page.waitForTimeout(250)
+    return '查看器标记 + 点选弹出「特殊召唤 废品战士」面板'
+  })
+  await step('通过「特殊召唤」按钮选择废品战士 → 选择素材 → 放置到额外怪兽区 → 同调召唤成功', async () => {
+    await page.locator('[data-testid="special-summon-btn"]').click()
+    await page.locator('.sheet-head h3', { hasText: '选择要特殊召唤的怪兽' }).waitFor({ timeout: 4000 })
+    const spItem = page.locator('.sheet [data-testid="special-summon-item"]', { hasText: '废品战士' }).first()
+    await spItem.waitFor({ timeout: 4000 })
+    await spItem.locator('img.gc-img').waitFor({ timeout: 4000 })
+    const spText = await spItem.innerText()
+    assert(spText.includes('同调召唤') && spText.includes('额外卡组'), `特殊召唤候选项信息异常：${spText.replace(/\n+/g, ' | ')}`)
+    await page.waitForTimeout(300)
+    await shot(page, '24c-synchro-pick-390x844')
+    await spItem.click()
+    // 同调素材选择（unselectCard：废品同调士 + 火焰毒蛇）→ 放置 → 表示形式
+    const tried = new Set()
+    for (let i = 0; i < 24; i++) {
+      if (await page.locator('.duel-cell .gcard', { hasText: '废品战士' }).count()) break
+      const panel = page.locator('.pick-panel')
+      const pick = async (text, key) => {
+        if (tried.has(key)) return false
+        const item = panel.locator('.pick-item', { hasText: text }).first()
+        if (!(await item.count())) return false
+        tried.add(key)
+        await item.click()
+        await page.waitForTimeout(420)
+        return true
+      }
+      if (await pick('废品同调士', 'm1')) continue
+      if (await pick('火焰毒蛇', 'm2')) continue
+      const done = panel.locator('.btn.primary', { hasText: '完成选择' })
+      if (await done.count() && await done.first().isEnabled() && !tried.has('done')) { tried.add('done'); await done.first().click(); await page.waitForTimeout(420); continue }
+      const posAtk = panel.locator('.pick-item', { hasText: '表侧攻击表示' })
+      if (await posAtk.count()) { await posAtk.first().click(); await page.waitForTimeout(420); continue }
+      const confirmBtn = panel.locator('.btn.primary', { hasText: '确认选择' })
+      if (await confirmBtn.count() && await confirmBtn.first().isEnabled() && !tried.has('confirm')) { tried.add('confirm'); await confirmBtn.first().click(); await page.waitForTimeout(420); continue }
+      const hl = page.locator('.duel-cell.highlight').first()
+      if (await hl.count() && !tried.has('place')) { tried.add('place'); await hl.click(); await page.waitForTimeout(420); continue }
+      await page.waitForTimeout(300)
+    }
+    await page.locator('.duel-cell .gcard', { hasText: '废品战士' }).first().waitFor({ timeout: 6000 })
+    await waitIdlePrompt(page)
+    const log = await openLogText(page)
+    assert(log.includes('废品战士') && (log.includes('特殊召唤') || log.includes('同调召唤')), '日志应记录废品战士的特殊召唤')
+    const snapText = await page.locator('.duel-board').innerText()
+    assert(snapText.includes('废品战士'), '场上应出现废品战士')
+    const graveBar = await page.locator('.duel-bottom .duel-player-bar').innerText()
+    assert(graveBar.includes('墓') && /墓\s*3/.test(graveBar.replace(/\n+/g, ' ')), `同调素材与魔法应进入墓地：${graveBar.replace(/\n+/g, ' ')}`)
+    await page.waitForTimeout(300)
+    await shot(page, '24d-synchro-done-390x844')
+    assert(page.__errors.length === 0, `脚本错误：${page.__errors.join(' | ')}`)
+    return '废品战士同调召唤成功（素材：废品同调士 + 火焰毒蛇）'
+  })
+  await ctx.close()
+}
+
 // ============================ 主入口 ============================
 let preview = null
 let browser = null
@@ -803,7 +932,7 @@ try {
   console.log('使用浏览器：', exe ?? '（Playwright 默认）')
   browser = await chromium.launch({ executablePath: exe, args: ['--no-sandbox', '--disable-dev-shm-usage', '--autoplay-policy=no-user-gesture-required'] })
   console.log('测试地址：', baseUrl)
-  for (const sc of [scenarioA, scenarioB, scenarioC, scenarioD, scenarioE]) {
+  for (const sc of [scenarioA, scenarioB, scenarioC, scenarioD, scenarioE, scenarioF]) {
     try {
       await sc(browser)
     } catch (e) {
