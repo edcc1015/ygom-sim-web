@@ -68,6 +68,7 @@ export function DuelPage() {
   const [menuOpen, setMenuOpen] = useState(false)
   const [announcePickerOpen, setAnnouncePickerOpen] = useState(false)
   const [chainChoiceOpen, setChainChoiceOpen] = useState(false)
+  const [pickCollapsed, setPickCollapsed] = useState(false)
   const [saving, setSaving] = useState(false)
   const autoSavedRef = useRef(false)
 
@@ -86,6 +87,7 @@ export function DuelPage() {
     setActionCard(null)
     setAnnouncePickerOpen(false)
     setChainChoiceOpen(false)
+    setPickCollapsed(false)
   }, [promptKey])
 
   // 切回页面或首次进入时加载卡组等
@@ -333,6 +335,12 @@ export function DuelPage() {
     return out
   }
 
+  // ---------------- 选择面板（底部独立浮层，可收起查看场地） ----------------
+  // 这些提示需要在多个选项中挑选（卡组/墓地/手牌选卡、解放、表示形式、指示物等）：
+  // 以覆盖在界面底部的独立浮层呈现，不压缩上方场地布局；右上角「∨ 收起 / ∧ 展开」可随时折叠以查看并点选场上卡牌。
+  const PICK_SHEET_KINDS = new Set(['option', 'card', 'tribute', 'unselectCard', 'position', 'counter', 'sum', 'sortCard', 'sortChain', 'announceRace', 'announceAttrib', 'announceCard', 'announceNumber', 'rps'])
+  const pickSheetActive = Boolean(prompt && status !== 'ended' && PICK_SHEET_KINDS.has(prompt.kind))
+
   // ---------------- 空状态 ----------------
   if (!snapshot || !config) {
     return (
@@ -441,9 +449,9 @@ export function DuelPage() {
     return (
       <div className="emu-row">
         {cells[0]}
-        <div className="phase-chip">
+        <div className={`phase-chip ${turnPlayer === mySeat ? 'my-turn' : 'opp-turn'}`} data-testid="phase-chip" data-turn={turnPlayer === mySeat ? 'me' : 'opp'}>
+          <span className="pc-owner">{turnPlayer === mySeat ? '我方回合' : '对方回合'} · 第 {snapshot.turn} 回合</span>
           <span className="ph">{phaseName}</span>
-          <span className="tp">{turnPlayer === mySeat ? '我方回合' : '对方回合'} · 第{snapshot.turn}回合</span>
           {activeChain ? <span className="ch">连锁 {snapshot.chain.length}：{db.name(activeChain.code)}</span> : null}
         </div>
         {cells[1]}
@@ -624,12 +632,13 @@ export function DuelPage() {
               {refs.map((r, i) => {
                 const on = selSet.has(i)
                 return (
-                  <button key={i} className={`pick-item ${on ? 'on' : ''}`} onClick={() => { if (single) void submit(isTribute ? Response.tribute([i]) : Response.card([i])); else toggleSel(i, prompt.max) }}>
-                    <span className="pcheck">{on ? '✓' : ''}</span>
+                  <button key={i} className={`pick-item ${on ? 'on' : ''}`} data-code={r.code} onClick={() => { if (single) void submit(isTribute ? Response.tribute([i]) : Response.card([i])); else toggleSel(i, prompt.max) }}>
+                    <div className="pick-thumb"><CardFace db={db} code={r.code} /></div>
                     <span className="grow col" style={{ gap: 1 }}>
                       <span className="pname">{db.name(r.code)}</span>
                       <span className="pdesc">{locShort(r.location)}{(r.location === OcgLocation.MZONE || r.location === OcgLocation.SZONE) ? ` ${r.sequence + 1}` : ''}{isTribute && ((r as { releaseParam?: number }).releaseParam ?? 0) > 1 ? ` · 可解放 ${(r as { releaseParam?: number }).releaseParam} 只` : ''}</span>
                     </span>
+                    <span className="pcheck">{on ? '✓' : ''}</span>
                   </button>
                 )
               })}
@@ -653,21 +662,23 @@ export function DuelPage() {
           <div className="pick-panel">
             <div className="pick-list">
               {prompt.selectCards.map((r, i) => (
-                <button key={`s-${i}`} className="pick-item" onClick={() => submit(Response.unselectCard(i))}>
-                  <span className="pcheck" />
+                <button key={`s-${i}`} className="pick-item" data-code={r.code} onClick={() => submit(Response.unselectCard(i))}>
+                  <div className="pick-thumb"><CardFace db={db} code={r.code} /></div>
                   <span className="grow col" style={{ gap: 1 }}>
                     <span className="pname">{db.name(r.code)}</span>
                     <span className="pdesc">可选中 · {locShort(r.location)}</span>
                   </span>
+                  <span className="pcheck" />
                 </button>
               ))}
               {prompt.unselectCards.map((r, i) => (
-                <button key={`u-${i}`} className="pick-item on" onClick={() => submit(Response.unselectCard(prompt.selectCards.length + i))}>
-                  <span className="pcheck">✓</span>
+                <button key={`u-${i}`} className="pick-item on" data-code={r.code} onClick={() => submit(Response.unselectCard(prompt.selectCards.length + i))}>
+                  <div className="pick-thumb"><CardFace db={db} code={r.code} /></div>
                   <span className="grow col" style={{ gap: 1 }}>
                     <span className="pname">{db.name(r.code)}</span>
                     <span className="pdesc">已选中（点击取消选择）· {locShort(r.location)}</span>
                   </span>
+                  <span className="pcheck">✓</span>
                 </button>
               ))}
             </div>
@@ -694,8 +705,17 @@ export function DuelPage() {
         const opts: { pos: number; label: string }[] = [
           { pos: 0x1, label: '表侧攻击表示' }, { pos: 0x4, label: '表侧守备表示' }, { pos: 0x8, label: '里侧守备表示' }, { pos: 0x2, label: '里侧攻击表示' },
         ].filter((o) => (prompt.positions & o.pos) !== 0)
+        const pc = db.get(prompt.code)
         return (
           <div className="pick-panel">
+            <div className="pick-card-preview" data-testid="pick-card-preview">
+              <div className="pick-preview-face"><CardFace db={db} code={prompt.code} /></div>
+              <div className="col" style={{ gap: 3, minWidth: 0 }}>
+                <b className="ellipsis">{db.name(prompt.code)}</b>
+                <span className="tiny muted">{cardTypeLabel(pc?.type ?? 0)}{pc && (pc.type & CardType.MONSTER) ? ` · ${pc.atk}/${(pc.type & CardType.LINK) ? '—' : pc.def}` : ''}</span>
+                <span className="tiny muted">请选择表示形式</span>
+              </div>
+            </div>
             <div className="pick-list">
               {opts.map((o) => (
                 <button key={o.pos} className="pick-item" onClick={() => submit(Response.position(o.pos))} disabled={busy}>
@@ -713,7 +733,8 @@ export function DuelPage() {
           <div className="pick-panel">
             <div className="pick-list">
               {prompt.cards.map((c, i) => (
-                <div key={i} className="pick-item" style={{ cursor: 'default' }}>
+                <div key={i} className="pick-item" style={{ cursor: 'default' }} data-code={c.code}>
+                  <div className="pick-thumb"><CardFace db={db} code={c.code} /></div>
                   <span className="pname grow">{db.name(c.code)} <span className="tiny mute">（可取出 {c.count}）</span></span>
                   <div className="stepper">
                     <button onClick={() => setCounterCounts(counts.map((v, j) => (j === i ? Math.max(0, v - 1) : v)))}>−</button>
@@ -734,17 +755,19 @@ export function DuelPage() {
           <div className="pick-panel">
             <div className="pick-list">
               {prompt.selectsMust.map((c, i) => (
-                <div key={`m-${i}`} className="pick-item on" style={{ opacity: 0.85 }}>
-                  <span className="pcheck">✓</span>
+                <div key={`m-${i}`} className="pick-item on" style={{ opacity: 0.85 }} data-code={c.code}>
+                  <div className="pick-thumb"><CardFace db={db} code={c.code} /></div>
                   <span className="pname grow">{db.name(c.code)} <span className="tiny mute">（必须选择，数值 {c.amount}）</span></span>
+                  <span className="pcheck">✓</span>
                 </div>
               ))}
               {prompt.selects.map((c, i) => {
                 const on = selSet.has(i)
                 return (
-                  <button key={i} className={`pick-item ${on ? 'on' : ''}`} onClick={() => toggleSel(i, Math.max(prompt.max, 1))}>
-                    <span className="pcheck">{on ? '✓' : ''}</span>
+                  <button key={i} className={`pick-item ${on ? 'on' : ''}`} data-code={c.code} onClick={() => toggleSel(i, Math.max(prompt.max, 1))}>
+                    <div className="pick-thumb"><CardFace db={db} code={c.code} /></div>
                     <span className="pname grow">{db.name(c.code)} <span className="tiny mute">数值 {c.amount}</span></span>
+                    <span className="pcheck">{on ? '✓' : ''}</span>
                   </button>
                 )
               })}
@@ -769,7 +792,8 @@ export function DuelPage() {
           <div className="pick-panel">
             <div className="pick-list">
               {order.map((cardIdx, pos) => (
-                <div key={cardIdx} className="pick-item" style={{ cursor: 'default' }}>
+                <div key={cardIdx} className="pick-item" style={{ cursor: 'default' }} data-code={prompt.cards[cardIdx].code}>
+                  <div className="pick-thumb"><CardFace db={db} code={prompt.cards[cardIdx].code} /></div>
                   <span className="badge">{pos + 1}</span>
                   <span className="pname grow">{db.name(prompt.cards[cardIdx].code)} <span className="tiny mute">{locShort(prompt.cards[cardIdx].location)}</span></span>
                   <button className="btn xs" disabled={pos === 0} onClick={() => move(pos, -1)}>↑</button>
@@ -964,8 +988,29 @@ export function DuelPage() {
           </div>
         )}
         {!ended && actionButtons && <div className="duel-action-row">{actionButtons}</div>}
-        {!ended && renderPickPanel()}
+        {!ended && !pickSheetActive && renderPickPanel()}
       </div>
+
+      {pickSheetActive && prompt && promptText && (
+        <>
+          {!pickCollapsed && <div className="pick-sheet-backdrop" />}
+          <div className={`pick-sheet ${pickCollapsed ? 'collapsed' : ''}`} data-testid="pick-sheet" role="dialog" aria-label={pickCollapsed ? '已收起的选择面板' : '选择面板'}>
+            <div className="pick-sheet-head">
+              <div className="grow col" style={{ gap: 1, minWidth: 0 }}>
+                <div className="ps-title ellipsis">{promptText.main}</div>
+                <div className="ps-sub ellipsis">{promptText.hint || '点选下方候选项，或收起面板后点选场上的卡牌'}</div>
+              </div>
+              <button
+                type="button" className="pick-collapse-btn" data-testid="pick-collapse-btn"
+                aria-label={pickCollapsed ? '展开选择面板' : '收起选择面板以查看场地'} aria-expanded={!pickCollapsed}
+                title={pickCollapsed ? '展开选择面板' : '收起到下方以查看当前场地'}
+                onClick={() => setPickCollapsed((v) => !v)}
+              >{pickCollapsed ? '∧ 展开' : '∨ 收起'}</button>
+            </div>
+            {!pickCollapsed && <div className="pick-sheet-body">{renderPickPanel()}</div>}
+          </div>
+        </>
+      )}
 
       {prompt && prompt.kind === 'chain' && !ended && (() => {
         const selects = prompt.selects

@@ -340,7 +340,12 @@ async function scenarioA(browser) {
     const handText = await page.locator('.duel-hand-scroll').innerText()
     for (const n of ['岩石巨兵', '强欲之壶', '融合', '火焰操纵者', '传说的剑豪 正树', '增援']) assert(handText.includes(n), `起手缺少 ${n}：${handText.replace(/\n/g, ' ')}`)
     assert(handText.includes('岩石巨兵') && (await page.locator('.duel-hand-card').count()) === 6, '初始手牌数量不为 6')
-    return '6 张自定义起手全部在手中'
+    // 中央回合提示：我方回合为蓝色渐变（my-turn）
+    const chip = page.locator('.phase-chip.my-turn')
+    assert((await chip.count()) === 1, '我方回合时中央应显示 my-turn（蓝色）回合提示')
+    const chipBg = await chip.evaluate((el) => getComputedStyle(el).backgroundImage)
+    assert(chipBg.includes('gradient'), `回合提示应使用渐变背景：${chipBg.slice(0, 60)}`)
+    return '6 张自定义起手全部在手中；中央为蓝色渐变的我方回合提示'
   })
   await step('决斗界面截图（390×844）', async () => { await page.waitForTimeout(300); await shot(page, '05-duel-initial-390x844') })
 
@@ -377,12 +382,38 @@ async function scenarioA(browser) {
 
   await step('从卡组选择卡牌：增援检索元素英雄 羽翼侠', async () => {
     await page.locator('.duel-hand-card .gcard', { hasText: '增援' }).first().click()
+    // 记录选卡面板出现前的场地格位尺寸（验证浮层面板不压缩场地布局）
+    const cellBefore = await page.locator('.duel-cell').first().boundingBox()
+    const boardBefore = await page.locator('.duel-board').boundingBox()
     await clickActionAndPlace(page, '发动 增援')
     await passOptionalChains(page)
-    // 出现候选面板（来自卡组的战士族），点击「元素英雄 羽翼侠」
+    // 出现独立的底部选择浮层（来自卡组的战士族，带卡图缩略图）
     const item = await waitPickItem(page, '元素英雄 羽翼侠', 5000)
-    await page.waitForTimeout(250)
+    const sheet = page.locator('[data-testid="pick-sheet"]')
+    await sheet.waitFor({ timeout: 3000 })
+    const cellAfter = await page.locator('.duel-cell').first().boundingBox()
+    const boardAfter = await page.locator('.duel-board').boundingBox()
+    // 场地格位尺寸不变、场地容器高度不被压缩（浮层覆盖在底部，不挤压上方场地）
+    assert(Math.abs(cellAfter.height - cellBefore.height) <= 1, `选择浮层不应改变场地格位大小：${cellBefore.height} -> ${cellAfter.height}`)
+    assert(boardAfter.height >= boardBefore.height - 1, `选择浮层不应压缩场地高度：${boardBefore.height} -> ${boardAfter.height}`)
+    const sheetPos = await sheet.evaluate((el) => getComputedStyle(el).position)
+    assert(sheetPos === 'absolute', `选择面板应为独立浮层（position: absolute），实际 ${sheetPos}`)
+    const thumbCount = await page.locator('[data-testid="pick-sheet"] .pick-thumb img.gc-img').count()
+    assert(thumbCount >= 1, '选卡面板中的候选项应带卡牌卡图')
+    await page.waitForTimeout(300)
     await shot(page, '08-duel-deck-select-390x844')
+    // 收起面板查看当前场地（显示 ∧ 展开按钮）
+    await page.locator('[data-testid="pick-collapse-btn"]').click()
+    await page.locator('[data-testid="pick-sheet"].collapsed').waitFor({ timeout: 2000 })
+    assert((await page.locator('.pick-sheet-body').count()) === 0, '收起后应隐藏候选列表')
+    const collapsedBox = await sheet.boundingBox()
+    assert(collapsedBox && collapsedBox.height < 110, `收起后面板应只剩标题栏：${JSON.stringify(collapsedBox)}`)
+    await page.waitForTimeout(250)
+    await shot(page, '08b-duel-pick-collapsed-390x844')
+    // 再次展开并选择「元素英雄 羽翼侠」
+    await page.locator('[data-testid="pick-collapse-btn"]').click()
+    await page.locator('.pick-sheet-body').waitFor({ timeout: 2000 })
+    await item.waitFor({ timeout: 4000 })
     await item.click()
     await page.locator('.duel-hand-card .gcard', { hasText: '元素英雄 羽翼侠' }).first().waitFor({ timeout: 6000 })
     await waitIdlePrompt(page)
@@ -735,7 +766,14 @@ async function scenarioE(browser) {
     await page.waitForTimeout(250)
     await shot(page, '23-duel-timing-on-popup-390x844')
     let declines = 0
+    let sawOppTurnChip = false
+    let oppChipGradient = ''
     for (let i = 0; i < 12; i++) {
+      const oppChip = page.locator('.phase-chip.opp-turn')
+      if (await oppChip.count()) {
+        sawOppTurnChip = true
+        oppChipGradient = await oppChip.first().evaluate((el) => getComputedStyle(el).backgroundImage)
+      }
       if (await popup.count()) {
         const decline = popup.locator('[data-testid="chain-decline-btn"]')
         if (await decline.count()) { await decline.first().click(); declines++; await page.waitForTimeout(450); continue }
@@ -745,6 +783,8 @@ async function scenarioE(browser) {
       await page.waitForTimeout(300)
     }
     assert(declines >= 1, 'ON 模式下应至少确认一次空时点')
+    assert(sawOppTurnChip, '对方回合的时点应显示 opp-turn（红色渐变）回合提示')
+    assert(oppChipGradient.includes('gradient'), `对方回合提示应使用渐变背景：${oppChipGradient.slice(0, 60)}`)
     await waitIdlePrompt(page, 20000)
     await page.waitForFunction(() => document.querySelector('.duel-top')?.textContent?.includes('第 3 回合'), null, { timeout: 20000 })
     assert(page.__errors.length === 0, `脚本错误：${page.__errors.join(' | ')}`)
