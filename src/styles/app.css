@@ -586,6 +586,51 @@ ul { margin: 0; padding: 0; list-style: none; }
 .pick-item .pcheck { width: 20px; height: 20px; border-radius: 6px; border: 1.5px solid var(--line); flex: none; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 800; color: #04261a; }
 .pick-item.on .pcheck { background: var(--green); border-color: var(--green); }
 
+/* 顶部栏：回退 / 时点切换（AUTO / ON / OFF） */
+.duel-top { gap: 4px; padding-left: 6px; padding-right: 6px; }
+.duel-top .btn.icon { width: 32px; min-height: 32px; }
+.duel-top .turn-chip { font-size: 12px; gap: 5px; }
+.timing-btn {
+  flex: none; display: inline-flex; align-items: center; gap: 3px;
+  min-height: 32px; padding: 0 7px; border-radius: 10px;
+  background: rgba(22, 33, 58, 0.88); border: 1px solid var(--line);
+  color: var(--text-dim); font-size: 10.5px; font-weight: 700;
+  touch-action: manipulation; white-space: nowrap;
+}
+.timing-btn b { font-size: 11px; font-weight: 800; letter-spacing: 0.3px; }
+.timing-btn.tm-auto { color: #cfe0ff; }
+.timing-btn.tm-on { border-color: rgba(255, 200, 87, 0.8); color: var(--gold); box-shadow: 0 0 10px rgba(255, 200, 87, 0.25); }
+.timing-btn.tm-off { border-color: rgba(255, 93, 108, 0.7); color: #ff9aa5; }
+.timing-btn:active { transform: scale(0.96); }
+
+/* 连锁确认小弹窗（Master Duel 风格：要连锁发动效果吗？[发动] [不发动]） */
+.chain-popup-backdrop {
+  position: absolute; inset: 0; z-index: 55;
+  display: flex; align-items: center; justify-content: center;
+  padding: 24px; background: rgba(4, 8, 18, 0.45);
+  animation: fade-in 0.12s ease;
+}
+.chain-popup {
+  width: min(340px, 90vw); max-height: 72dvh; overflow-y: auto;
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 14px 14px 12px; border-radius: 16px;
+  background: linear-gradient(180deg, #1c2b4c, #121c33);
+  border: 1px solid rgba(255, 200, 87, 0.62);
+  box-shadow: 0 14px 44px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(0, 0, 0, 0.3);
+  animation: pop-in 0.14s ease; touch-action: manipulation;
+}
+.chain-popup .cp-chain {
+  font-size: 11px; color: var(--gold); font-weight: 700; text-align: center; line-height: 1.4;
+  overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+}
+.chain-popup .cp-title { font-size: 16px; font-weight: 800; text-align: center; color: #fff; }
+.chain-popup .cp-sub { font-size: 12px; color: var(--text-dim); text-align: center; line-height: 1.45; }
+.chain-popup .cp-hint { font-size: 12px; color: var(--gold); text-align: center; }
+.chain-popup .cp-actions { display: flex; gap: 8px; margin-top: 2px; }
+.chain-popup .cp-actions .btn { flex: 1; min-height: 44px; }
+.chain-popup .cp-list { display: flex; flex-direction: column; gap: 6px; max-height: 34dvh; overflow-y: auto; touch-action: pan-y; }
+.no-anim .chain-popup-backdrop, .no-anim .chain-popup { animation: none !important; }
+
 /* 日志抽屉 */
 .log-list { display: flex; flex-direction: column; gap: 4px; }
 .log-line { font-size: 12.5px; line-height: 1.5; padding: 3px 6px; border-radius: 6px; color: #cfdaf2; }

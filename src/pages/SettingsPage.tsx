@@ -134,6 +134,15 @@ export function SettingsPage() {
           <div className="toggle-row"><div><div>默认展示对方手牌</div><div className="desc">练习设置中的默认值</div></div><Switch checked={settings.revealOpponentHand} onChange={(v) => updateSettings({ revealOpponentHand: v })} label="默认展示对方手牌" /></div>
           <div className="toggle-row"><div><div>默认展示卡组顺序</div><div className="desc">允许按顺序查看卡组剩余卡牌</div></div><Switch checked={settings.revealDecks} onChange={(v) => updateSettings({ revealDecks: v })} label="默认展示卡组顺序" /></div>
           <div className="toggle-row"><div><div>决斗结束自动保存记录</div><div className="desc">保存完整重放日志与操作日志到本机</div></div><Switch checked={settings.autoSaveRecord} onChange={(v) => updateSettings({ autoSaveRecord: v })} label="自动保存记录" /></div>
+          <div className="field" style={{ marginBottom: 6 }}>
+            <label>默认时点提示（AUTO / ON / OFF）</label>
+            <div className="seg" role="group" aria-label="默认时点提示">
+              {(['auto', 'on', 'off'] as const).map((m) => (
+                <button key={m} type="button" className={settings.timingMode === m ? 'active' : ''} onClick={() => updateSettings({ timingMode: m })}>时点 {m.toUpperCase()}</button>
+              ))}
+            </div>
+            <div className="tiny muted">AUTO：仅当有可发动的效果（或强制连锁）时停下；ON：每个连锁时点都停下确认；OFF：自动跳过所有非强制连锁时点（强制效果不受影响）。新建练习时的默认值，决斗中可随时在顶部栏切换。</div>
+          </div>
           <div className="toggle-row">
             <div><div>无限制练习同名卡上限</div><div className="desc">0 表示不限制同名卡数量</div></div>
             <Stepper value={settings.unlimitedMaxCopies} min={0} max={10} onChange={(v) => updateSettings({ unlimitedMaxCopies: v })} ariaLabel="同名卡上限" />

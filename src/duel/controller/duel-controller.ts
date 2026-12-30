@@ -6,7 +6,7 @@ import { buildPrompt } from '../protocol/prompts'
 import {
   Response, SelectBattleCMDAction, SelectIdleCMDAction, OcgResponseType, validateResponse,
 } from '../protocol/encoder'
-import { buildDuelInitConfig, opponentSeatOf, randomSeedString, validatePracticeConfig, type PracticeConfig } from './practice-config'
+import { buildDuelInitConfig, opponentSeatOf, randomSeedString, validatePracticeConfig, type PracticeConfig, type TimingMode } from './practice-config'
 import { passiveChoice, type CardNamePicker } from './passive-opponent'
 import { formatEvents, type FormatOptions } from '../log/format'
 import { useDuelStore, type HistoryPoint, type LogEntry } from '../state/store'
@@ -77,6 +77,19 @@ export class DuelController {
 
   get currentConfig(): PracticeConfig | null {
     return this.config
+  }
+
+  /** 切换时点提示模式（AUTO / ON / OFF）。立即对之后的连锁时点生效，并同步到 store 中的配置。 */
+  setTimingMode(mode: TimingMode): void {
+    if (!this.config) return
+    this.config = { ...this.config, timingMode: mode }
+    const store = useDuelStore.getState()
+    if (store.config) store.set({ config: { ...store.config, timingMode: mode } })
+  }
+
+  /** 当前时点提示模式 */
+  getTimingMode(): TimingMode {
+    return this.config?.timingMode ?? 'auto'
   }
 
   /** 初始化引擎（只执行一次） */
@@ -331,8 +344,11 @@ export class DuelController {
     return { prompt, hint }
   }
 
-  /** 应用一次决策结果到界面状态（不处理自动对手） */
-  private applyDecision(decision: DecisionPayload, pushHistory = true): DuelPrompt | null {
+  /**
+   * 应用一次决策结果到界面状态（不处理自动对手）。
+   * exposePrompt=false 时仅更新快照/日志/历史而不把本次提示暴露给界面（用于即将被自动处理的提示，避免界面闪烁）。
+   */
+  private applyDecision(decision: DecisionPayload, pushHistory = true, exposePrompt = true): DuelPrompt | null {
     const store = useDuelStore.getState()
     const formatted = formatEvents(decision.events, this.db, this.formatOptions())
     if (formatted.length) {
@@ -343,8 +359,8 @@ export class DuelController {
     const ended = decision.status === OcgProcessResult.END
     store.set({
       snapshot: decision.snapshot,
-      prompt: ended ? null : prompt,
-      promptHint: hint,
+      prompt: ended || !exposePrompt ? null : prompt,
+      promptHint: ended || !exposePrompt ? '' : hint,
       step: decision.step,
       retried: decision.retried,
       winner: decision.snapshot.winner,
@@ -418,45 +434,67 @@ export class DuelController {
     }
   }
 
-  /** 处理一次决策并在需要时自动推进被动对手，直到轮到用户或决斗结束 */
+  /** 处理一次决策并在需要时自动推进被动对手 / 自动跳过的时点，直到轮到用户或决斗结束 */
   private async applyDecisionLoop(decision: DecisionPayload): Promise<void> {
     const store = useDuelStore.getState()
     let current = decision
     let autoCount = 0
     for (;;) {
-      const prompt = this.applyDecision(current, true)
-      if (current.status === OcgProcessResult.END || !prompt) {
+      const prompt = this.resolvePrompt(current).prompt
+      const ended = current.status === OcgProcessResult.END || !prompt
+      if (ended || !prompt) {
+        this.applyDecision(current, true, true)
         store.set({ busy: false })
         return
       }
       const cfg = this.config!
+      const timing: TimingMode = cfg.timingMode ?? 'auto'
       const isPassiveOpponentTurn = cfg.opponentMode === 'passive' && prompt.player === opponentSeatOf(cfg)
-      // 空连锁窗口（不可取消但没有任何可发动效果，或非强制且无可选项）：引擎允许且只能放弃，自动跳过
-      const isEmptyChainWindow = prompt.kind === 'chain' && !prompt.forced && prompt.selects.length === 0
-      if (!isPassiveOpponentTurn && !isEmptyChainWindow) {
+      const isChainPrompt = prompt.kind === 'chain'
+      const isOptionalChain = isChainPrompt && !prompt.forced
+      const isEmptyChainWindow = isOptionalChain && prompt.selects.length === 0
+      // 时点提示策略（仅作用于不由被动对手策略处理的提示；强制连锁永不跳过）：
+      //   ON  ：空连锁窗口也停下，由玩家确认「不发动（放弃连锁）」
+      //   AUTO：空连锁窗口自动放弃；存在可发动选项时停下
+      //   OFF ：所有非强制连锁窗口一律自动放弃（不询问速攻/诱发响应）
+      const autoPassByTiming =
+        !isPassiveOpponentTurn && (
+          (isOptionalChain && timing === 'off') ||
+          (isEmptyChainWindow && timing === 'auto')
+        )
+      if (!isPassiveOpponentTurn && !autoPassByTiming) {
+        // 需要用户决策：暴露提示并结束自动循环
+        this.applyDecision(current, true, true)
         store.set({ busy: false })
         return
       }
+      // ---- 自动处理路径：先确定自动响应（无法自动处理时再暴露提示交给用户） ----
       if (++autoCount > 400) {
+        this.applyDecision(current, true, true)
         store.set({ busy: false, opponentAutoFailed: true })
         return
       }
-      const choice = isEmptyChainWindow
-        ? { response: Response.chain(null), note: '无可用连锁，自动放弃' }
-        : passiveChoice(prompt, current.snapshot, this.pickCard)
-      if (!choice) {
-        this.appendLog([{ step: current.step, text: '被动对手无法自动处理当前提示，请代为选择。', kind: 'system' }])
+      let choice: { response: OcgResponse; note?: string } | null
+      if (isPassiveOpponentTurn) {
+        choice = passiveChoice(prompt, current.snapshot, this.pickCard)
+      } else if (isEmptyChainWindow) {
+        choice = { response: Response.chain(null), note: '无可用连锁，自动放弃' }
+      } else {
+        // OFF：自动放弃包含可发动选项的连锁时点
+        const canAct = prompt.kind === 'chain' ? prompt.selects.map((c) => `「${this.db.name(c.code)}」`).join('、') : ''
+        choice = { response: Response.chain(null), note: `时点 OFF：自动放弃连锁响应${canAct ? `（可发动：${canAct}）` : ''}` }
+      }
+      const err = choice ? validateResponse(prompt, choice.response) : '没有可用的自动响应'
+      if (!choice || err) {
+        // 无法自动处理：暴露提示，由用户代为选择
+        this.applyDecision(current, true, true)
+        if (choice && err) this.appendLog([{ step: current.step, text: `自动策略生成了非法响应（${err}），请手动选择。`, kind: 'error' }])
+        else this.appendLog([{ step: current.step, text: isPassiveOpponentTurn ? '被动对手无法自动处理当前提示，请代为选择。' : '无法自动处理当前提示，请手动选择。', kind: 'system' }])
         store.set({ busy: false, opponentAutoFailed: true })
         return
       }
-      const err = validateResponse(prompt, choice.response)
-      if (err) {
-        this.appendLog([{ step: current.step, text: `被动对手策略生成了非法响应（${err}），请代为选择。`, kind: 'error' }])
-        store.set({ busy: false, opponentAutoFailed: true })
-        return
-      }
-      // 被动对手的决策：记录响应与日志（从历史中移除刚压入的对手历史点不会发生：对手点也作为可回退点保留亦可，
-      // 但为了让回退仅面向用户操作，这里把对手点的响应写入该历史点并保留，便于查看完整流程）
+      // 记录该自动决策：快照/日志/历史更新，但不把提示暴露给界面（避免自动跳过的时点在界面上闪现）
+      this.applyDecision(current, true, false)
       const rec = this.recordResponse(prompt, current.step, choice.response, true)
       const lastPoint = this.history[this.history.length - 1]
       lastPoint.auto = true

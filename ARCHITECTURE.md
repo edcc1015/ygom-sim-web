@@ -102,9 +102,11 @@ src/
 - 提示构建：`protocol/prompts.ts` 把请求消息转为 `DuelPrompt`；`HINT`（`MESSAGE`/`SELECTMSG`/`OPSELECTED`）中的描述编号解析为中文后作为 `hint` 附在提示上。
 
 ### 5.0 交互补充规则（控制器）
-- **空连锁窗口自动跳过**：`SELECT_CHAIN` 且 `forced=false && selects.length===0` 时只可能放弃，控制器对任意玩家自动提交 `chain(null)` 并记入响应日志与历史（`auto:true`），不打扰用户。
+- **时点提示模式（AUTO / ON / OFF）**：`PracticeConfig.timingMode`（界面顶部栏可随时切换，默认值来自练习设置/设置页）。AUTO：空连锁窗口自动放弃、有可发动选项时停下；ON：每个连锁时点都停下（含空窗口）；OFF：自动放弃所有非强制连锁窗口。被动对手与强制连锁不受影响。自动处理的提示通过 `applyDecision(..., exposePrompt=false)` 不暴露给界面，避免自动时点在 UI 上闪现。
+- **连锁确认小弹窗**：`DuelPage` 在 `prompt.kind === 'chain'` 时显示居中对话层（显示当前连锁、可发动卡牌、发动/不发动按钮；多于一个可发动效果时再进入选择列表），取代原先的底部列表。
+- **空连锁窗口自动跳过（AUTO）**：`SELECT_CHAIN` 且 `forced=false && selects.length===0` 时只可能放弃，控制器自动提交 `chain(null)` 并记入响应日志与历史（`auto:true`），不打扰用户。
 - **被动对手**：`controller/passive-opponent.ts` 仅在 `opponentMode='passive'` 且提示属于对方座位时自动响应（规则见 `docs/PROTOCOL.md` §8）；自动响应之间可插入可配置的界面停顿（快速模式为 0）。
-- **历史与回退**：历史点记录「到达该提示前已提交的响应数」。回退 = `destroyDuel` → 以相同 config/seed 重建 → 重放前 n 条响应（逐步校验提示类型与玩家）→ 截断后续历史与响应 → 停在目标提示。重开（相同种子）直接重建；新种子替换 `seedInput`。
+- **历史与回退**：历史点记录「到达该提示前已提交的响应数」。回退 = `destroyDuel` → 以相同 config/seed 重建 → 重放前 n 条响应（逐步校验提示类型与玩家）→ 截断后续历史与响应 → 停在目标提示。顶部栏「回退上一步」按钮回退到当前点之前最近的非自动、非结束历史点；重开（相同种子）直接重建；新种子替换 `seedInput`。
 
 ### 5.1 隐藏信息
 引擎查询会返回双方所有卡牌（含对方手牌、双方卡组顺序）。UI 层按练习模式决定可见性：

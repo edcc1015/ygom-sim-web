@@ -176,8 +176,26 @@ u16 size（含后续 4 字节 flag） | u32 flag | payload（size - 4 字节）
 
 被动对手的每个响应与用户响应一样写入 `responses` 重放日志（`auto: true`）。
 
+## 8.1 时点提示模式（AUTO / ON / OFF）与连锁确认小弹窗
+
+引擎在每个玩家优先权窗口都会发送 `SELECT_CHAIN` 消息（`selects` 列出当前可发动的效果/卡牌；无可发动选项时为空；`forced=true` 表示必须发动）。本项目把「是否把该提示交给用户」实现为可切换的**时点提示策略**（`PracticeConfig.timingMode`，类似 Master Duel 的时点 AUTO / ON / OFF）：
+
+| 模式 | 对 `SELECT_CHAIN` 的处理（`forced=false`） | 对 `forced=true` |
+| --- | --- | --- |
+| `auto`（默认） | `selects.length > 0` 时停下询问；空窗口自动放弃（记入日志与重放） | 停下（或由被动对手策略选择第一项） |
+| `on` | 总是停下询问，即使 `selects` 为空（由玩家点击「不发动（放弃连锁）」确认） | 同上 |
+| `off` | 一律自动放弃（即使 `selects` 非空，例如手牌中有速攻魔法）；日志注明「时点 OFF：自动放弃连锁响应（可发动：…）」 | 同上（强制连锁不会被执行策略跳过） |
+
+- 该策略只影响「是否把提示暴露给用户」；无论哪种模式，被自动放弃的窗口都照常以合法响应 `chain(null)` 提交给引擎，并写入重放日志（`auto: true`），因此回退/重放不受影响。
+- 时点策略仅作用于用户可操作的座位；`passive` 模式下的被动对手始终由 `passive-opponent.ts` 处理，与所选时点无关。
+- 决斗中通过 `DuelController.setTimingMode()` 随时切换，立即对之后的窗口生效（已暴露的提示保持显示）。
+- 自动处理的提示不会暴露给界面（`applyDecision(..., exposePrompt=false)`），避免被动对手或自动跳过的时点在 UI 上闪烁。
+- **连锁确认小弹窗**（`DuelPage` 的 `chain-popup`）：当提示为 `SELECT_CHAIN` 时以居中对话层呈现——显示当前连锁（`snapshot.chain` → `C1 增援 → …`）、优先权归属与可发动的卡名；按钮「发动 / 不发动」（`forced` 时不提供「不发动」）。`selects.length === 1` 时「发动」直接提交；多于一个时进入效果选择列表（`pick-item` 列表 + 「返回」/「不发动」）；`selects` 为空（`on` 模式的空时点）只显示「不发动（放弃连锁）」。
+
 ## 9. 重放与回退（`controller/replay.ts`、`duel-controller.ts`）
 
 `ReplayLog = { version, dataVersion, engineVersion, createdAt, config(PracticeConfig：双方卡组牌堆顺序、自定义起手、座位、手牌数、LP、种子输入、模式…), seedHex[4], responses[] }`。每条 `RecordedResponse` 记录 `messageType`、`promptKind`、`player`、`auto`、`label` 与序列化后的响应（`announceRace` 的 bigint 转为十六进制字符串）。
+
+界面上的「回退上一步」按钮等价于：从历史列表倒数第二个条目向前查找第一个 `promptKind !== 'end' && !auto` 的用户决策点（跳过被动对手与自动放弃的时点），然后调用 `rewindTo(该下标)`；没有这样的点时按钮禁用。菜单中仍列出全部用户历史点可供选择。
 
 回退到历史点 k：`destroyDuel` → 以同一 `config` + `seedHex` 重建 → 依次重放前 `responses[0..n-1]`（n 为该历史点之前的响应数）→ 每个响应前校验引擎给出的 `promptMessage.type` 与 `player` 与记录一致，不一致立即报错「重放不一致…」并停止（不会静默继续）。最终校验到达的提示类型与玩家与历史点一致后，截断后续响应与历史，恢复界面状态。集成测试 `controller.test.ts` 与 `duel-mechanics.test.ts` 验证了固定种子 + 固定响应的日志、快照完全一致，以及回退后的状态与初始状态逐字段相同。

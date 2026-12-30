@@ -7,6 +7,15 @@ export { randomSeedString }
 
 export type OpponentMode = 'passive' | 'manual' | 'handtrap'
 
+/**
+ * 时点提示模式（类似 Master Duel 的时点 AUTO / ON / OFF 切换）：
+ *  - 'auto'：仅当存在可发动的效果（或强制连锁）时在连锁时点停下询问（默认）
+ *  - 'on'  ：每个连锁时点都停下，即使当前没有可发动的效果（由玩家确认放弃）
+ *  - 'off' ：自动跳过所有非强制的连锁时点（不询问速攻/诱发响应）；强制连锁不受影响
+ * 被动对手的时点处理不受此设置影响。
+ */
+export type TimingMode = 'auto' | 'on' | 'off'
+
 export interface PracticeDeck {
   name: string
   main: number[]
@@ -36,6 +45,8 @@ export interface PracticeConfig {
   animations: boolean
   /** 第一回合玩家是否抽卡（默认 false，即标准大师规则） */
   firstTurnDraw: boolean
+  /** 时点提示模式（默认 'auto'） */
+  timingMode: TimingMode
   /** 可选：记录所用禁限卡表（仅展示用途） */
   lflistId?: string | null
   deckName0?: string
@@ -58,6 +69,7 @@ export function defaultPracticeConfig(): PracticeConfig {
     fastMode: false,
     animations: true,
     firstTurnDraw: false,
+    timingMode: 'auto',
     lflistId: null,
   }
 }

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useAppStore } from '../app/app-store'
 import { navigate } from '../app/router'
 import { useDecksStore } from '../decks/deck-store'
-import { defaultPracticeConfig, validatePracticeConfig, type OpponentMode, type PracticeConfig } from '../duel/controller/practice-config'
+import { defaultPracticeConfig, validatePracticeConfig, type OpponentMode, type PracticeConfig, type TimingMode } from '../duel/controller/practice-config'
 import { getDuelController } from '../duel/ui/duel-client'
 import { useDuelStore } from '../duel/state/store'
 import { CardPickerSheet } from '../components/CardPickerSheet'
@@ -27,7 +27,14 @@ interface Draft {
   fastMode: boolean
   animations: boolean
   firstTurnDraw: boolean
+  timingMode: TimingMode
   lflistId: string
+}
+
+const TIMING_INFO: Record<TimingMode, { title: string; desc: string }> = {
+  auto: { title: 'AUTO', desc: '仅在存在可发动的效果（或强制连锁）时于连锁时点停下询问。' },
+  on: { title: 'ON', desc: '每个连锁时点都停下确认，即使当前没有可发动的效果（类似 MD 时点全开）。' },
+  off: { title: 'OFF', desc: '自动跳过所有非强制的连锁时点，不询问速攻/诱发响应（强制连锁不受影响）。' },
 }
 
 const HANDTRAP_QUICK = [
@@ -95,6 +102,7 @@ export function PracticeSetupPage() {
         fastMode: saved?.fastMode ?? settings.fastMode,
         animations: saved?.animations ?? settings.animations,
         firstTurnDraw: saved?.firstTurnDraw ?? false,
+        timingMode: saved?.timingMode ?? settings.timingMode ?? 'auto',
         lflistId: saved?.lflistId ?? (lflists[0]?.id ?? ''),
       })
     })()
@@ -130,6 +138,7 @@ export function PracticeSetupPage() {
       fastMode: d.fastMode,
       animations: d.animations,
       firstTurnDraw: d.firstTurnDraw,
+      timingMode: d.timingMode,
       lflistId: d.lflistId || null,
     }
   }
@@ -283,6 +292,15 @@ export function PracticeSetupPage() {
             ))}
           </div>
           <div className="small muted">{MODE_INFO[draft.opponentMode].desc}</div>
+          <div className="field">
+            <label>时点提示（AUTO / ON / OFF）</label>
+            <div className="seg" role="group" aria-label="时点提示模式">
+              {(['auto', 'on', 'off'] as TimingMode[]).map((m) => (
+                <button key={m} type="button" className={draft.timingMode === m ? 'active' : ''} onClick={() => update({ timingMode: m })}>时点 {TIMING_INFO[m].title}</button>
+              ))}
+            </div>
+            <div className="tiny muted">{TIMING_INFO[draft.timingMode].desc} 决斗中可随时在顶部栏切换。</div>
+          </div>
           <div className="toggle-row">
             <div><div>展示对方手牌</div><div className="desc">关闭时对方抽卡与手牌信息在日志和手牌区隐藏</div></div>
             <Switch checked={draft.revealOpponentHand} onChange={(v) => update({ revealOpponentHand: v })} label="展示对方手牌" />

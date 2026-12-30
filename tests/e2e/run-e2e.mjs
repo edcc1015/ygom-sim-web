@@ -160,14 +160,17 @@ async function clickActionAndPlace(page, label) {
   throw new Error(`clickActionAndPlace 未找到可放置的高亮格（label=${label}, sawOtherPanel=${sawOtherPanel}）。底部：${bottom.replace(/\n+/g, ' | ').slice(0, 260)} 诊断：${JSON.stringify(diag)}`)
 }
 
-/** 若回合玩家持有速攻魔法等可在自己连锁上响应的卡牌，引擎会给出连锁窗口：选择「不发动（放弃连锁）」直到出现下一步提示 */
+/** 若回合玩家持有速攻魔法等可在自己连锁上响应的卡牌，引擎会弹出 MD 风格连锁确认弹窗：点击「不发动」直到弹窗消失 */
 async function passOptionalChains(page) {
+  const popup = page.locator('[data-testid="chain-popup"]')
   for (let i = 0; i < 4; i++) {
-    const passBtn = page.locator('.pick-panel .btn', { hasText: '不发动（放弃连锁）' })
-    if (await passBtn.count()) {
-      await passBtn.first().click()
-      await page.waitForTimeout(380)
-      continue
+    if (await popup.count()) {
+      const decline = popup.locator('[data-testid="chain-decline-btn"]')
+      if (await decline.count()) {
+        await decline.first().click()
+        await page.waitForTimeout(380)
+        continue
+      }
     }
     break
   }
@@ -450,18 +453,28 @@ async function scenarioB(browser) {
     return '对方起手包含灰流丽'
   })
 
-  await step('连锁响应：发动增援，对方以灰流丽连锁并使其无效', async () => {
+  await step('连锁响应：发动增援，MD 风格小弹窗确认连锁 → 对方以灰流丽连锁并使其无效', async () => {
     await page.locator('.duel-hand-card .gcard', { hasText: '增援' }).first().click()
     await clickActionAndPlace(page, '发动 增援')
-    // 进入对方（手坑）的连锁选择面板
-    const ashItem = await waitPickItem(page, '灰流丽', 6000)
-    await shot(page, '13-duel-chain-handtrap-390x844')
+    // MD 风格连锁确认小弹窗：要连锁发动效果吗？[发动][不发动]
+    const popup = page.locator('[data-testid="chain-popup"]')
+    await popup.waitFor({ timeout: 8000 })
+    const popupText = await popup.innerText()
+    assert(popupText.includes('是否连锁发动效果') && popupText.includes('灰流丽') && popupText.includes('不发动'), `连锁弹窗内容异常：${popupText.replace(/\n+/g, ' | ').slice(0, 160)}`)
+    await page.waitForTimeout(250)
+    await shot(page, '13-duel-chain-popup-390x844')
+    await popup.locator('[data-testid="chain-activate-btn"]').click()
+    // 有两张灰流丽可发动 → 进入效果选择列表
+    const ashItem = popup.locator('[data-testid="chain-effect-item"]', { hasText: '灰流丽' }).first()
+    await ashItem.waitFor({ timeout: 5000 })
+    await page.waitForTimeout(200)
+    await shot(page, '13b-duel-chain-select-390x844')
     await ashItem.click()
-    // 灰流丽连锁后，回合玩家若持有速攻魔法（如旋风）会再次获得连锁时点：选择不发动
-    for (let i = 0; i < 4; i++) {
+    // 灰流丽连锁后，回合玩家若持有速攻魔法会再次弹出连锁确认：选择不发动
+    for (let i = 0; i < 6; i++) {
       await page.waitForTimeout(450)
-      const passBtn = page.locator('.pick-panel .btn', { hasText: '不发动（放弃连锁）' })
-      if (await passBtn.count()) { await passBtn.first().click(); await page.waitForTimeout(350); continue }
+      const decline = popup.locator('[data-testid="chain-decline-btn"]')
+      if (await decline.count()) { await decline.first().click(); await page.waitForTimeout(350); continue }
       const idle = await page.locator('.duel-bottom .duel-action-row .btn.primary', { hasText: '结束回合' }).count()
       if (idle) break
     }
@@ -618,6 +631,70 @@ async function scenarioD(browser) {
   await ctx.close()
 }
 
+// ============================ 场景 E：时点提示 AUTO / ON / OFF ============================
+async function scenarioE(browser) {
+  console.log('\n[场景 E] 时点提示 AUTO / ON / OFF 切换与 MD 风格连锁确认小弹窗')
+  const { ctx, page } = await newPage(browser, { width: 390, height: 844 })
+  await page.goto(baseUrl + '/#/practice', { waitUntil: 'domcontentloaded' })
+  const popup = page.locator('[data-testid="chain-popup"]')
+  await step('练习设置选择「时点 OFF」，自定义起手（强欲之壶 + 旋风）并开始决斗', async () => {
+    await page.getByText('＋ 选择卡牌').first().waitFor({ timeout: 12000 })
+    await page.waitForTimeout(600)
+    const handRow = page.locator('.row.between', { hasText: '初始手牌张数' })
+    for (let i = 0; i < 3; i++) { await handRow.locator('.stepper button').first().click(); await page.waitForTimeout(80) }
+    await page.locator('.seg button', { hasText: '时点 OFF' }).click()
+    await page.waitForTimeout(150)
+    await addCustomCards(page, [55144522, 5318639])
+    await shot(page, '23-practice-timing-off-390x844')
+    await page.locator('.page-footer .btn.primary').click()
+    await page.locator('.duel-page').waitFor({ timeout: 40000 })
+    await page.locator('.duel-hand-card').first().waitFor({ timeout: 15000 })
+    await waitIdlePrompt(page)
+    const tg = page.locator('[data-testid="timing-toggle-btn"]')
+    assert((await tg.innerText()).includes('OFF'), `顶部时点按钮应显示 OFF：${await tg.innerText()}`)
+    return '时点按钮显示 OFF'
+  })
+  await step('时点 OFF：发动强欲之壶后自动跳过连锁时点（不弹出连锁确认，直接抽 2 张）', async () => {
+    await page.locator('.duel-hand-card .gcard', { hasText: '强欲之壶' }).first().click()
+    await clickActionAndPlace(page, '发动 强欲之壶')
+    await page.waitForFunction(() => document.querySelectorAll('.duel-hand-card').length === 3, null, { timeout: 8000 })
+    assert((await popup.count()) === 0, 'OFF 模式下不应弹出连锁确认窗口')
+    await waitIdlePrompt(page)
+    const log = await openLogText(page)
+    assert(log.includes('时点 OFF') && log.includes('旋风'), '日志应记录时点 OFF 自动放弃与可发动的旋风')
+    await shot(page, '23-duel-timing-off-390x844')
+    return '未弹出连锁确认，日志记录「时点 OFF：自动放弃连锁响应（可发动：「旋风」）」'
+  })
+  await step('切换时点为 ON：结束回合后每个空时点都弹出 MD 风格连锁确认小弹窗', async () => {
+    const tg = page.locator('[data-testid="timing-toggle-btn"]')
+    await tg.click(); await page.waitForTimeout(220) // OFF → AUTO
+    await tg.click(); await page.waitForTimeout(220) // AUTO → ON
+    assert((await tg.innerText()).includes('ON'), `顶部时点按钮应显示 ON：${await tg.innerText()}`)
+    await page.locator('.duel-bottom .duel-action-row .btn.primary', { hasText: '结束回合' }).click()
+    await popup.waitFor({ timeout: 8000 })
+    const txt = await popup.innerText()
+    assert(txt.includes('是否连锁发动效果') && txt.includes('当前没有可发动的效果'), `ON 模式空时点弹窗文案异常：${txt.replace(/\n+/g, ' | ')}`)
+    await page.waitForTimeout(250)
+    await shot(page, '23-duel-timing-on-popup-390x844')
+    let declines = 0
+    for (let i = 0; i < 12; i++) {
+      if (await popup.count()) {
+        const decline = popup.locator('[data-testid="chain-decline-btn"]')
+        if (await decline.count()) { await decline.first().click(); declines++; await page.waitForTimeout(450); continue }
+      }
+      const idle = await page.locator('.duel-bottom .duel-action-row .btn.primary', { hasText: '结束回合' }).count()
+      if (idle) break
+      await page.waitForTimeout(300)
+    }
+    assert(declines >= 1, 'ON 模式下应至少确认一次空时点')
+    await waitIdlePrompt(page, 20000)
+    await page.waitForFunction(() => document.querySelector('.duel-top')?.textContent?.includes('第 3 回合'), null, { timeout: 20000 })
+    assert(page.__errors.length === 0, `脚本错误：${page.__errors.join(' | ')}`)
+    return `ON 模式空时点确认 ${declines} 次后进入第 3 回合`
+  })
+  await ctx.close()
+}
+
 // ============================ 主入口 ============================
 let preview = null
 let browser = null
@@ -628,7 +705,7 @@ try {
   console.log('使用浏览器：', exe ?? '（Playwright 默认）')
   browser = await chromium.launch({ executablePath: exe, args: ['--no-sandbox', '--disable-dev-shm-usage', '--autoplay-policy=no-user-gesture-required'] })
   console.log('测试地址：', baseUrl)
-  for (const sc of [scenarioA, scenarioB, scenarioC, scenarioD]) {
+  for (const sc of [scenarioA, scenarioB, scenarioC, scenarioD, scenarioE]) {
     try {
       await sc(browser)
     } catch (e) {

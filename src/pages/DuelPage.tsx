@@ -20,6 +20,7 @@ import { ActionSheet, LogSheet, MaterialsSheet, ZoneViewerSheet, promptReference
 import { recordRepo } from '../storage'
 import type { PracticeRecord } from '../storage'
 import { formatEvents } from '../duel/log/format'
+import type { TimingMode } from '../duel/controller/practice-config'
 
 const ONFIELD = 0x04 | 0x08 | 0x100
 
@@ -65,6 +66,7 @@ export function DuelPage() {
   const [logOpen, setLogOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [announcePickerOpen, setAnnouncePickerOpen] = useState(false)
+  const [chainChoiceOpen, setChainChoiceOpen] = useState(false)
   const [saving, setSaving] = useState(false)
   const autoSavedRef = useRef(false)
 
@@ -82,6 +84,7 @@ export function DuelPage() {
     setAnnounceSel([])
     setActionCard(null)
     setAnnouncePickerOpen(false)
+    setChainChoiceOpen(false)
   }, [promptKey])
 
   // 切回页面或首次进入时加载卡组等
@@ -528,8 +531,9 @@ export function DuelPage() {
       case 'battle':
         return { main: `${who}战斗阶段行动：点击怪兽攻击或发动效果`, hint }
       case 'chain': {
-        if (prompt.selects.length === 0) return { main: prompt.forced ? '必须处理的效果' : '没有可发动的效果', hint }
-        return { main: prompt.forced ? `${who}：必须选择要发动的效果` : `${who}：是否连锁发动效果？`, hint: hint || (prompt.speCount === 0x7f ? '请选择要发动效果的卡牌' : '') }
+        if (prompt.selects.length === 0) return { main: prompt.forced ? `${who}：必须处理的效果` : `${who}：连锁时点确认`, hint: hint || (prompt.forced ? '' : '当前没有可发动的效果') }
+        const names = prompt.selects.map((c) => `「${db.name(c.code)}」`).join('、')
+        return { main: prompt.forced ? `${who}：必须选择要发动的效果` : `${who}：是否连锁发动效果？`, hint: hint || (prompt.speCount === 0x7f ? '请选择要发动效果的卡牌' : `可发动：${names}`) }
       }
       case 'effectYn':
         return { main: `${who}：「${db.name(prompt.card.code)}」${prompt.description ? `— ${prompt.description}` : ''}`, hint: '是否发动？' }
@@ -573,37 +577,9 @@ export function DuelPage() {
   const renderPickPanel = () => {
     if (!prompt || ended) return null
     switch (prompt.kind) {
-      case 'chain': {
-        if (prompt.selects.length === 0) {
-          return (
-            <div className="pick-panel">
-              <div className="pick-head"><span className="title">连锁</span></div>
-              <div style={{ padding: '0 12px 10px' }}>
-                <button className="btn block" onClick={() => submit(Response.chain(null))} disabled={prompt.forced || busy}>{prompt.forced ? '必须发动（无可选项，异常）' : '不发动（放弃）'}</button>
-              </div>
-            </div>
-          )
-        }
-        return (
-          <div className="pick-panel">
-            <div className="pick-head"><span className="title">选择要发动的效果</span></div>
-            <div className="pick-list">
-              {prompt.selects.map((c, i) => (
-                <button key={`${i}-${c.code}-${c.sequence}`} className="pick-item" onClick={() => submit(Response.chain(i))}>
-                  <div className="grow col" style={{ gap: 1 }}>
-                    <span className="pname">{db.name(c.code)} <span className="tiny mute">· {locShort(c.location)}</span></span>
-                    <span className="pdesc">{c.description || (c.location === OcgLocation.HAND ? '从手牌发动' : '发动效果')}</span>
-                  </div>
-                  <span className="badge gold">发动</span>
-                </button>
-              ))}
-              {!prompt.forced && (
-                <button className="btn block" onClick={() => submit(Response.chain(null))} disabled={busy}>不发动（放弃连锁）</button>
-              )}
-            </div>
-          </div>
-        )
-      }
+      case 'chain':
+        // 连锁确认由 MD 风格的小弹窗（见下方 chain-popup）处理
+        return null
       case 'effectYn':
         return (
           <div className="pick-panel">
@@ -906,16 +882,57 @@ export function DuelPage() {
   // 可回退的历史点（非自动、非结束）
   const rewindPoints = history.map((h, i) => ({ h, i })).filter(({ h }) => h.promptKind !== 'end' && !h.auto)
 
+  // 「回退上一步」按钮的目标：当前历史点之前最近的一个用户决策点（跳过被动对手/空时点的自动响应与结束条目）
+  let prevRewindIndex = -1
+  for (let i = history.length - 2; i >= 0; i--) {
+    const h = history[i]
+    if (h.promptKind !== 'end' && !h.auto) { prevRewindIndex = i; break }
+  }
+  const canRewindPrev = !busy && !ended && status === 'running' && prevRewindIndex >= 0
+  const rewindPrevStep = async () => {
+    if (!canRewindPrev) return
+    const target = history[prevRewindIndex]
+    try {
+      await getDuelController().rewindTo(prevRewindIndex)
+      toast(`已回退到上一步：${target.label}`)
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e), true)
+    }
+  }
+
+  // 时点提示（AUTO / ON / OFF）：与 Master Duel 的时点切换类似，可在决斗中随时切换
+  const timingMode: TimingMode = config.timingMode ?? 'auto'
+  const TIMING_DESC: Record<TimingMode, string> = {
+    auto: '仅在有可发动的效果时停下',
+    on: '每个时点都停下确认',
+    off: '自动跳过非强制连锁时点',
+  }
+  const cycleTimingMode = () => {
+    const next: TimingMode = timingMode === 'auto' ? 'on' : timingMode === 'on' ? 'off' : 'auto'
+    getDuelController().setTimingMode(next)
+    useAppStore.getState().updateSettings({ timingMode: next })
+    toast(`时点提示：${next.toUpperCase()}（${TIMING_DESC[next]}）`)
+  }
+
   const actionInst = actionCard ? (actionCard) : null
 
   return (
     <div className="duel-page" onContextMenu={(e) => e.preventDefault()}>
       <div className="duel-top">
         <button className="btn icon" aria-label="菜单" onClick={() => setMenuOpen(true)}>☰</button>
+        <button
+          className="btn icon" aria-label="回退上一步" title={canRewindPrev ? '回退上一步（销毁并重建引擎后重放到上一个操作点）' : '没有可回退的上一步'}
+          disabled={!canRewindPrev} onClick={() => { void rewindPrevStep() }} data-testid="rewind-prev-btn"
+        >↶</button>
         <div className={`turn-chip ${turnPlayer === topSeat ? 'opp' : ''}`}>
           <span className="dot" />
-          <span>第 {snapshot.turn} 回合 · {turnPlayer === mySeat ? '我方回合' : '对方回合'} · {phaseName}</span>
+          <span>第 {snapshot.turn} 回合 · {turnPlayer === mySeat ? '我方' : '对方'} · {phaseName}</span>
         </div>
+        <button
+          className={`timing-btn tm-${timingMode}`} aria-label={`时点提示：${timingMode.toUpperCase()}（点击切换）`}
+          title={`时点提示：${timingMode.toUpperCase()} — ${TIMING_DESC[timingMode]}（点击切换 AUTO / ON / OFF）`}
+          onClick={cycleTimingMode} data-testid="timing-toggle-btn"
+        ><span>时点</span><b>{timingMode.toUpperCase()}</b></button>
         <button className="btn icon" aria-label="日志" onClick={() => setLogOpen(true)}>≡</button>
       </div>
 
@@ -948,6 +965,62 @@ export function DuelPage() {
         {!ended && actionButtons && <div className="duel-action-row">{actionButtons}</div>}
         {!ended && renderPickPanel()}
       </div>
+
+      {prompt && prompt.kind === 'chain' && !ended && (() => {
+        const selects = prompt.selects
+        const hasSelects = selects.length > 0
+        const showList = hasSelects && ((prompt.forced && selects.length > 1) || (chainChoiceOpen && selects.length > 1))
+        const chainText = snapshot.chain.map((c) => `C${c.chainLink} ${db.name(c.code)}`).join(' → ')
+        const onActivate = () => {
+          if (!hasSelects) return
+          if (selects.length === 1) { void submit(Response.chain(0)) } else { setChainChoiceOpen(true) }
+        }
+        return (
+          <div className="chain-popup-backdrop" data-testid="chain-popup">
+            <div className="chain-popup" role="dialog" aria-modal="true" aria-label="连锁确认">
+              {chainText && <div className="cp-chain">当前连锁：{chainText}</div>}
+              {showList ? (
+                <>
+                  <div className="cp-title">选择要发动的效果</div>
+                  <div className="cp-list">
+                    {selects.map((c, i) => (
+                      <button key={`${i}-${c.code}-${c.sequence}-${c.controller}`} className="pick-item" data-testid="chain-effect-item" onClick={() => submit(Response.chain(i))} disabled={busy}>
+                        <div className="grow col" style={{ gap: 1 }}>
+                          <span className="pname">{db.name(c.code)} <span className="tiny mute">· {locShort(c.location)}</span></span>
+                          <span className="pdesc">{c.description || (c.location === OcgLocation.HAND ? '从手牌发动' : '发动效果')}</span>
+                        </div>
+                        <span className="badge gold">发动</span>
+                      </button>
+                    ))}
+                  </div>
+                  {!prompt.forced && (
+                    <div className="cp-actions">
+                      <button className="btn" onClick={() => setChainChoiceOpen(false)} disabled={busy}>返回</button>
+                      <button className="btn" data-testid="chain-decline-btn" onClick={() => submit(Response.chain(null))} disabled={busy}>不发动</button>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <>
+                  <div className="cp-title">{!hasSelects ? (prompt.forced ? '必须处理当前效果' : '是否连锁发动效果？') : prompt.forced ? '必须连锁发动效果' : '是否连锁发动效果？'}</div>
+                  <div className="cp-sub">
+                    {seatLabel(prompt.player)}的优先权 · {hasSelects ? `可发动：${selects.map((c) => `「${db.name(c.code)}」`).join('、')}` : '当前没有可发动的效果'}
+                  </div>
+                  {promptHint ? <div className="cp-hint">{promptHint}</div> : null}
+                  <div className="cp-actions">
+                    {hasSelects && <button className="btn primary lg" data-testid="chain-activate-btn" onClick={onActivate} disabled={busy}>发动</button>}
+                    {!prompt.forced && (
+                      <button className={`btn lg ${hasSelects ? '' : 'primary'}`} data-testid="chain-decline-btn" onClick={() => submit(Response.chain(null))} disabled={busy}>
+                        {hasSelects ? '不发动' : '不发动（放弃连锁）'}
+                      </button>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        )
+      })()}
 
       {ended && (
         <div className="duel-result">

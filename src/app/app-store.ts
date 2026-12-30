@@ -3,6 +3,7 @@ import { create } from 'zustand'
 import type { CardDatabase } from '../cards/card-db'
 import type { Lflist } from '../decks/types'
 import { loadCardDatabase, type DataVersionInfo } from '../resources/load-card-db'
+import type { TimingMode } from '../duel/controller/practice-config'
 import { SETTING_KEYS, settingsRepo } from '../storage'
 
 export interface AppSettings {
@@ -18,6 +19,8 @@ export interface AppSettings {
   autoSaveRecord: boolean
   /** 无限制练习模式下的同名卡上限（0 = 不限） */
   unlimitedMaxCopies: number
+  /** 默认时点提示模式（AUTO / ON / OFF），可在练习设置与决斗界面中切换 */
+  timingMode: TimingMode
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -27,6 +30,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   revealDecks: false,
   autoSaveRecord: true,
   unlimitedMaxCopies: 3,
+  timingMode: 'auto',
 }
 
 export interface AppState {
