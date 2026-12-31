@@ -67,6 +67,10 @@ export function DuelPage() {
   const isLandscape = useMediaQuery(LANDSCAPE_QUERY)
   // 横屏/桌面左侧常驻的卡牌详情（点击或悬停卡牌更新；竖屏时改用底部弹层）
   const [inspect, setInspect] = useState<DetailState | null>(null)
+  // 横屏 MD 风格卡牌操作按钮：记录被点卡牌的位置（视口坐标），按钮显示在卡片左上/右上
+  const [actionAnchor, setActionAnchor] = useState<{ left: number; top: number; right: number; bottom: number; width: number; height: number } | null>(null)
+  const [mdMenuOpen, setMdMenuOpen] = useState(false)
+  const boardRef = useRef<HTMLDivElement | null>(null)
   const [zoneView, setZoneView] = useState<{ seat: Seat; kind: ZoneKind } | null>(null)
   const [matsView, setMatsView] = useState<{ title: string; codes: number[] } | null>(null)
   const [logOpen, setLogOpen] = useState(false)
@@ -95,10 +99,36 @@ export function DuelPage() {
     setChainChoiceOpen(false)
     setPickCollapsed(false)
     setSpecialSummonOpen(false)
+    setMdMenuOpen(false)
   }, [promptKey])
 
   // 切回页面或首次进入时加载卡组等
   useEffect(() => { setActionCard(null) }, [busy])
+  useEffect(() => { if (!actionCard) { setActionAnchor(null); setMdMenuOpen(false) } }, [actionCard])
+
+  // 横屏：按决斗盘可用高度动态计算格位高度，保证全屏/任意窗口尺寸下一屏完整显示 5 行而不滚动
+  useEffect(() => {
+    const el = boardRef.current
+    if (!isLandscape) { el?.style.removeProperty('--cell-h'); return }
+    if (!el) return
+    const update = () => {
+      const cs = getComputedStyle(el)
+      const gap = parseFloat(cs.rowGap) || 4
+      const pad = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0)
+      const opp = el.querySelector('.duel-hand-opp') as HTMLElement | null
+      const oppVisible = Boolean(opp && getComputedStyle(opp).display !== 'none' && opp.offsetHeight > 0)
+      const oppH = oppVisible && opp ? opp.offsetHeight : 0
+      const items = 5 + (oppVisible ? 1 : 0)
+      const avail = el.clientHeight - pad - oppH - gap * (items - 1)
+      const h = Math.max(24, Math.min(120, Math.floor(avail / 5)))
+      el.style.setProperty('--cell-h', `${h}px`)
+    }
+    update()
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null
+    ro?.observe(el)
+    window.addEventListener('resize', update)
+    return () => { ro?.disconnect(); window.removeEventListener('resize', update) }
+  }, [isLandscape, promptKey, snapshot?.turn, status, config])
 
   const submit = useCallback(async (resp: import('ocgcore-wasm').OcgResponse) => {
     try {
@@ -307,6 +337,16 @@ export function DuelPage() {
     }
   }, [isLandscape, detail])
 
+  // 打开卡牌操作：记录卡片位置，横屏时以 MD 风格按钮显示在卡片左上/右上；竖屏仍弹出底部操作面板
+  const openAction = (inst: CardInstance) => {
+    setMdMenuOpen(false)
+    const key = inst.key.replace(/"/g, '\\"')
+    const el = typeof document !== 'undefined' ? (document.querySelector(`[data-card-key="${key}"]`) as HTMLElement | null) : null
+    const r = el?.getBoundingClientRect() ?? null
+    setActionAnchor(r ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height } : null)
+    setActionCard(inst)
+  }
+
   const onCardTap = (inst: CardInstance, fromZoneViewer = false) => {
     // 点按即更新左侧详情面板（横屏/桌面）
     setInspect({ code: inst.code, instance: inst })
@@ -321,7 +361,7 @@ export function DuelPage() {
       case 'battle': {
         const acts = actionsFor(inst)
         if (acts.length === 0) { closeZoneViewer(); openDetail(inst.code, inst) }
-        else { closeZoneViewer(); setActionCard(inst) }
+        else { closeZoneViewer(); openAction(inst) }
         return
       }
       case 'chain': {
@@ -1055,6 +1095,31 @@ export function DuelPage() {
     return target
   })()
 
+  // 左侧详情面板中「当前可发动的效果/操作」——在描述框内以黄铜高亮字体显示
+  const panelActiveEffects = (() => {
+    if (!panelDetail || !prompt) return []
+    const ctrl = panelDetail.instance?.controller
+    const match = (r: CardRef) => r.code === panelDetail.code && (ctrl === undefined || r.controller === ctrl)
+    const out: string[] = []
+    const add = (t: string) => { if (!out.includes(t)) out.push(t) }
+    // 仅收集「可发动的效果」（效果发动 / 连锁 / 是否发动），通常召唤、盖放等规则操作不算效果，不在此高亮
+    if (prompt.kind === 'idle') {
+      prompt.activates.filter(match).forEach((r) => add(r.description || ''))
+    } else if (prompt.kind === 'battle') {
+      prompt.chains.filter(match).forEach((r) => add(r.description || ''))
+    } else if (prompt.kind === 'effectYn') {
+      if (prompt.card.code === panelDetail.code) add(prompt.description || '')
+    } else if (prompt.kind === 'chain') {
+      prompt.selects.filter(match).forEach((r) => add(r.description || ''))
+    }
+    return out
+  })()
+
+  // 横屏 MD 风格操作按钮：效果发动按钮（多个效果时点击弹出选择窗）+ 其它可用操作（召唤/盖放/变更表示形式等）+ 取消
+  const popoverActions = actionInst && isLandscape && actionAnchor ? actionsFor(actionInst) : []
+  const popoverEffectActs = popoverActions.filter((a) => a.key.startsWith('act-') || a.key.startsWith('ch-'))
+  const popoverOtherActs = popoverActions.filter((a) => !(a.key.startsWith('act-') || a.key.startsWith('ch-')))
+
   return (
     <div className="duel-page" onContextMenu={(e) => e.preventDefault()}>
       <aside className="duel-detail-panel" aria-label="卡牌详情">
@@ -1063,7 +1128,7 @@ export function DuelPage() {
           <span className="tiny mute">点击 / 悬停卡牌切换</span>
         </div>
         <div className="ddp-card">
-          {panelDetail ? <CardDetailBody code={panelDetail.code} instance={panelDetail.instance} /> : (
+          {panelDetail ? <CardDetailBody code={panelDetail.code} instance={panelDetail.instance} activeEffects={panelActiveEffects} /> : (
             <div className="ddp-empty">点击或悬停场上的卡牌，在这里查看卡牌详细描述。</div>
           )}
         </div>
@@ -1098,7 +1163,7 @@ export function DuelPage() {
       {lpBar(topSeat)}
       {renderOppHand()}
 
-      <div className="duel-board">
+      <div className="duel-board" ref={boardRef}>
         {renderRow(topSeat, 'szone')}
         {renderRow(topSeat, 'mzone')}
         {renderEmzone()}
@@ -1272,15 +1337,54 @@ export function DuelPage() {
         </div>
       )}
 
-      {/* 卡牌操作面板 */}
+      {/* 横屏 MD 风格卡牌操作按钮：发动效果在卡片左上角，取消在右上角；其它操作依次排列在下方 */}
+      {isLandscape && actionInst && actionAnchor && !ended && !mdMenuOpen && (() => {
+        const vw = typeof window !== 'undefined' ? window.innerWidth : 1280
+        const vh = typeof window !== 'undefined' ? window.innerHeight : 800
+        const top = Math.max(6, Math.min(actionAnchor.top - 38, vh - 40))
+        const leftX = Math.max(8, Math.min(actionAnchor.left, vw - 190))
+        const rightX = Math.max(leftX + 92, Math.min(actionAnchor.right - 60, vw - 68))
+        const buttons: { key: string; label: string; run: () => void; testid: string }[] = []
+        if (popoverEffectActs.length > 0) {
+          buttons.push({
+            key: 'md-effect', label: '发动效果', testid: 'card-action-activate',
+            run: () => { if (popoverEffectActs.length === 1) popoverEffectActs[0].onSelect(); else setMdMenuOpen(true) },
+          })
+        }
+        const cardName = actionInst ? db.name(actionInst.code) : ''
+        for (const a of popoverOtherActs) {
+          const short = cardName && a.label.endsWith(` ${cardName}`) ? a.label.slice(0, -(cardName.length + 1)) : a.label
+          buttons.push({ key: a.key, label: short, run: a.onSelect, testid: 'card-action-alt' })
+        }
+        return (
+          <div className="card-action-popover" data-testid="card-action-popover">
+            {buttons.map((b, i) => (
+              <button
+                key={b.key} type="button"
+                className={`card-action-btn ${i === 0 ? 'primary' : ''}`}
+                data-testid={b.testid}
+                style={{ left: leftX, top: top + i * 36 }}
+                onClick={b.run}
+              >{b.label}</button>
+            ))}
+            <button
+              type="button" className="card-action-btn cancel" data-testid="card-action-cancel"
+              style={{ left: rightX, top }}
+              onClick={() => setActionCard(null)}
+            >取消</button>
+          </div>
+        )
+      })()}
+
+      {/* 卡牌操作面板（竖屏底部弹层；横屏无锚点时兜底；横屏多个可发动效果时弹出选择窗） */}
       <ActionSheet
-        open={Boolean(actionInst) && !ended}
+        open={Boolean(actionInst) && !ended && (!isLandscape || !actionAnchor || mdMenuOpen)}
         cardCode={actionInst?.code}
         title={actionInst ? `「${db.name(actionInst.code)}」` : ''}
         subtitle={actionInst ? `${cardTypeLabel(actionInst.type || (db.get(actionInst.code)?.type ?? 0))} · ${locShort(actionInst.location)}${actionInst.location === OcgLocation.MZONE || actionInst.location === OcgLocation.SZONE ? ` ${actionInst.sequence + 1}` : ''}${actionInst.overlayCount ? ` · 超量素材 ${actionInst.overlayCount}` : ''}` : ''}
-        actions={actionInst ? actionsFor(actionInst) : []}
-        onDetail={actionInst ? () => { openDetail(actionInst.code, actionInst); setActionCard(null) } : undefined}
-        onClose={() => setActionCard(null)}
+        actions={actionInst ? (mdMenuOpen ? popoverEffectActs.map((a) => ({ ...a, onSelect: () => { setMdMenuOpen(false); a.onSelect() } })) : isLandscape && actionAnchor ? popoverActions : actionsFor(actionInst)) : []}
+        onDetail={actionInst ? () => { openDetail(actionInst.code, actionInst); setActionCard(null); setMdMenuOpen(false) } : undefined}
+        onClose={() => { setActionCard(null); setMdMenuOpen(false) }}
       />
 
       <CardDetailSheet

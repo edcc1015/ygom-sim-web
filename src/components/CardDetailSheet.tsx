@@ -8,7 +8,7 @@ import { CardFace } from './CardFace'
 import { locationText, reasonText } from '../duel/log/format'
 
 /** 卡牌详情正文（竖屏用于底部弹层，横屏用于左侧常驻详情面板） */
-export function CardDetailBody(props: { code: number; instance?: CardInstance | null; counts?: { main: number; extra: number; side: number } }) {
+export function CardDetailBody(props: { code: number; instance?: CardInstance | null; counts?: { main: number; extra: number; side: number }; activeEffects?: string[] }) {
   const db = useAppStore((s) => s.db)
   if (!db || !props.code) return null
   const code = props.code
@@ -56,7 +56,15 @@ export function CardDetailBody(props: { code: number; instance?: CardInstance | 
           <div className="tiny mute">卡密 {code}{card?.alias ? ` · 别名 ${card.alias}` : ''}{card?.ot ? ` · ${otLabel(card.ot)}` : ''}</div>
         </div>
       </div>
-      {text?.desc ? <div className="card-detail-desc">{text.desc}</div> : <div className="card-detail-desc mute">（该卡没有效果文本）</div>}
+      <div className={`card-detail-desc ${props.activeEffects && props.activeEffects.length > 0 ? 'has-active' : ''}`}>
+        {props.activeEffects && props.activeEffects.length > 0 && (
+          <div className="ddp-active-effects" data-testid="ddp-active-effects">
+            {props.activeEffects.map((t, i) => <div key={i} className="ddp-active-effect">{t ? `可发动效果：${t}` : '可发动效果'}</div>)}
+            {props.activeEffects.length > 1 && <div className="ddp-active-more">多个效果可发动，点击卡片后选择</div>}
+          </div>
+        )}
+        {text?.desc ? text.desc : <span className="mute">（该卡没有效果文本）</span>}
+      </div>
       {card && card.setcodes.length > 0 && (
         <div className="card-detail-state">
           {db.setLabels(card).map((s) => <span key={s} className="chip">{s}</span>)}

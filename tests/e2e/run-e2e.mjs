@@ -1264,7 +1264,9 @@ async function scenarioI(browser) {
     })
     await step('桌面：通常召唤后点击场上怪兽 → 详情显示在左侧而非弹窗；悬停手牌 → 面板随之切换', async () => {
       await page.locator('.duel-hand-card .gcard', { hasText: '岩石巨兵' }).first().click()
-      await clickAction(page, '通常召唤 岩石巨兵')
+      // 横屏 MD 风格：手牌旁显示操作按钮（通常召唤/盖放 + 取消）
+      await page.locator('[data-testid="card-action-popover"]').waitFor({ timeout: 4000 })
+      await page.locator('[data-testid="card-action-alt"]', { hasText: '通常召唤' }).first().click()
       await page.locator('.duel-cell.highlight').first().waitFor({ timeout: 5000 })
       await page.locator('.duel-cell.highlight').first().click()
       await page.locator('.duel-cell .gcard', { hasText: '岩石巨兵' }).first().waitFor({ timeout: 6000 })
@@ -1281,22 +1283,70 @@ async function scenarioI(browser) {
       await page.waitForTimeout(250)
       const hoverText = await page.locator('.duel-detail-panel .card-detail-name').innerText()
       assert(hoverText.includes('强欲之壶'), `悬停手牌后左侧面板应切换为强欲之壶：${hoverText}`)
+      // 左侧描述框内：当前可发动的效果以黄铜色字体高亮
+      const activeEl = page.locator('.duel-detail-panel [data-testid="ddp-active-effects"] .ddp-active-effect').first()
+      await activeEl.waitFor({ timeout: 3000 })
+      const activeStyle = await activeEl.evaluate((el) => ({ text: el.textContent || '', color: getComputedStyle(el).color }))
+      assert(activeStyle.text.includes('可发动效果'), `左侧描述框应列出可发动效果：${JSON.stringify(activeStyle)}`)
+      assert(activeStyle.color === 'rgb(227, 183, 101)', `可发动效果文字应为黄铜高亮色：${activeStyle.color}`)
       await shot(page, '27b-duel-desktop-detail-1280x800')
     })
-    await step('桌面：点手牌仍弹出操作面板（磨砂玻璃弹窗照常），发动强欲之壶抽 2 张卡', async () => {
+    await step('桌面 MD 风格操作按钮：点手牌 → 卡片左上「发动效果」/右上「取消」→ 发动强欲之壶抽 2 张卡', async () => {
       const before = await page.locator('.duel-hand-card').count()
-      await page.locator('.duel-hand-card .gcard', { hasText: '强欲之壶' }).first().click()
-      await page.locator('.sheet .btn', { hasText: '发动 强欲之壶' }).first().waitFor({ timeout: 4000 })
+      const handCard = page.locator('.duel-hand-card .gcard', { hasText: '强欲之壶' }).first()
+      await handCard.click()
+      const pop = page.locator('[data-testid="card-action-popover"]')
+      await pop.waitFor({ timeout: 4000 })
+      const actBtn = page.locator('[data-testid="card-action-activate"]')
+      const cancelBtn = page.locator('[data-testid="card-action-cancel"]')
+      await actBtn.waitFor({ timeout: 3000 })
+      await cancelBtn.waitFor({ timeout: 3000 })
+      assert((await actBtn.innerText()).trim() === '发动效果', `效果按钮文案应为「发动效果」：${await actBtn.innerText()}`)
+      assert((await page.locator('.sheet').count()) === 0, '横屏 MD 风格操作应显示卡片旁按钮而非底部弹窗')
+      const boxes = await page.evaluate(() => {
+        const r = (sel) => { const el = document.querySelector(sel); if (!el) return null; const b = el.getBoundingClientRect(); return { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.width), h: Math.round(b.height), right: Math.round(b.right), bottom: Math.round(b.bottom) } }
+        return { card: r('.duel-hand-card .gcard.activatable'), act: r('[data-testid="card-action-activate"]'), cancel: r('[data-testid="card-action-cancel"]') }
+      })
+      assert(boxes.card && boxes.act && boxes.cancel, `未找到卡片/按钮位置：${JSON.stringify(boxes)}`)
+      assert(Math.abs(boxes.act.x - boxes.card.x) <= 12 && boxes.act.y < boxes.card.y, `发动效果按钮应位于卡片左上方：${JSON.stringify(boxes)}`)
+      assert(boxes.cancel.x > boxes.act.right - 1 && boxes.cancel.y <= boxes.act.y + 4, `取消按钮应位于卡片右上方：${JSON.stringify(boxes)}`)
       const panelName = await page.locator('.duel-detail-panel .card-detail-name').innerText()
       assert(panelName.includes('强欲之壶'), '点按手牌同时更新左侧详情面板')
-      await page.waitForTimeout(300)
-      await shot(page, '27c-duel-desktop-sheet-1280x800')
-      await clickActionAndPlace(page, '发动 强欲之壶')
+      await page.waitForTimeout(250)
+      await shot(page, '27c-duel-desktop-md-actions-1280x800')
+      await actBtn.click()
+      await page.locator('.duel-cell.highlight').first().waitFor({ timeout: 5000 })
+      await page.locator('.duel-cell.highlight').first().click()
       await passOptionalChains(page)
       await page.waitForFunction((n) => document.querySelectorAll('.duel-hand-card').length === n + 1, before, { timeout: 6000 })
       await waitIdlePrompt(page)
       const log = await openLogText(page)
       assert(log.includes('抽了 2 张卡'), '桌面端仍应正常抽卡')
+    })
+    await step('桌面全屏 / 常见窗口尺寸：1920×1080 与 1536×864 决斗盘一屏显示不全的修复（无滚动截断）', async () => {
+      for (const [w, h] of [[1920, 1080], [1536, 864], [1440, 900]]) {
+        await page.setViewportSize({ width: w, height: h })
+        await page.waitForTimeout(350)
+        const info = await page.evaluate(() => {
+          const b = document.querySelector('.duel-board')
+          const bottom = document.querySelector('.duel-bottom')?.getBoundingClientRect()
+          const panel = document.querySelector('.duel-detail-panel')?.getBoundingClientRect()
+          const cell = document.querySelector('.duel-cell')?.getBoundingClientRect()
+          return {
+            vw: window.innerWidth, vh: window.innerHeight,
+            boardOverflow: b ? b.scrollHeight - b.clientHeight : -1,
+            bottomBottom: bottom?.bottom ?? -1, panelH: panel?.height ?? 0,
+            scrollW: document.documentElement.scrollWidth, cellH: Math.round(cell?.height ?? 0),
+          }
+        })
+        assert(info.boardOverflow <= 2, `${w}×${h} 决斗盘应一屏完整显示（不滚动截断）：${JSON.stringify(info)}`)
+        assert(info.bottomBottom <= info.vh + 1, `${w}×${h} 底部操作栏应在屏幕内：${JSON.stringify(info)}`)
+        assert(info.scrollW <= info.vw + 1, `${w}×${h} 不应横向溢出：${JSON.stringify(info)}`)
+        assert(info.cellH >= 40, `${w}×${h} 格位高度异常：${JSON.stringify(info)}`)
+        if (w === 1920) await shot(page, '27d-duel-desktop-1920x1080')
+      }
+      await page.setViewportSize({ width: 1280, height: 800 })
+      await page.waitForTimeout(300)
     })
     await step('桌面：首页 / 卡组管理 / 卡组编辑器 / 练习设置 宽屏截图与无横向溢出', async () => {
       await page.goto(baseUrl + '/#/', { waitUntil: 'domcontentloaded' })
@@ -1351,9 +1401,31 @@ async function scenarioI(browser) {
       await page.waitForTimeout(300)
       await shot(page, '28-duel-landscape-844x390')
     })
-    await step('手机横屏 932×430：点按手牌弹出操作面板（磨砂玻璃），关闭后点场上区域标签仍可查看详情', async () => {
+    await step('手机横屏 844×390：点手牌显示 MD 风格卡片按钮（左上操作/右上取消），取消可关闭；菜单弹窗仍为磨砂玻璃且位于主区域', async () => {
       const card = page.locator('.duel-hand-card .gcard').first()
       await card.click()
+      await page.locator('[data-testid="card-action-popover"]').waitFor({ timeout: 4000 })
+      const cancelBtn = page.locator('[data-testid="card-action-cancel"]')
+      await cancelBtn.waitFor({ timeout: 3000 })
+      const popInfo = await page.evaluate(() => {
+        const r = (sel) => { const el = document.querySelector(sel); if (!el) return null; const b = el.getBoundingClientRect(); return { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.width), h: Math.round(b.height), right: Math.round(b.right), bottom: Math.round(b.bottom) } }
+        return {
+          card: r('.duel-hand-card .gcard'), cancel: r('[data-testid="card-action-cancel"]'),
+          act: r('[data-testid="card-action-activate"]'), alt: r('[data-testid="card-action-alt"]'),
+          vw: window.innerWidth, vh: window.innerHeight,
+        }
+      })
+      assert(popInfo.act || popInfo.alt, `横屏点手牌应显示卡片旁操作按钮：${JSON.stringify(popInfo)}`)
+      const leftBtn = popInfo.act ?? popInfo.alt
+      assert(leftBtn.x >= 0 && leftBtn.x < popInfo.vw && leftBtn.y >= 0 && leftBtn.y < popInfo.vh, `卡片旁操作按钮应在屏幕内：${JSON.stringify(leftBtn)}`)
+      assert(popInfo.cancel && popInfo.cancel.x > leftBtn.x && popInfo.cancel.y <= leftBtn.y + 4, `取消按钮应在操作按钮右上方：${JSON.stringify(popInfo)}`)
+      await page.waitForTimeout(250)
+      await shot(page, '28b-duel-landscape-md-actions-844x390')
+      await cancelBtn.click()
+      await page.waitForTimeout(200)
+      assert((await page.locator('[data-testid="card-action-popover"]').count()) === 0, '点击取消应关闭卡片旁操作按钮')
+      // 对局菜单：磨砂玻璃弹层只占主区域，不遮左侧详情面板
+      await page.locator('.duel-top button[aria-label="菜单"]').click()
       await page.locator('.sheet').waitFor({ timeout: 4000 })
       await page.waitForTimeout(420) // 等待底部弹层入场动画结束
       const sheetBox = await page.locator('.sheet').boundingBox()
@@ -1361,8 +1433,7 @@ async function scenarioI(browser) {
       assert(sheetBox.x >= 200, `横屏弹层应在决斗主区域内（不遮挡左侧详情面板）：x=${sheetBox.x}`)
       const glass = await page.locator('.sheet').evaluate((el) => { const cs = getComputedStyle(el); return (cs.backdropFilter || cs.webkitBackdropFilter || '') + '|' + (cs.backgroundImage || cs.backgroundColor) })
       assert(glass.includes('blur') && /rgba\([^)]*0\.\d+\)/.test(glass), `横屏弹层应为磨砂玻璃：${glass.slice(0, 80)}`)
-      await page.waitForTimeout(250)
-      await shot(page, '28b-duel-landscape-sheet-844x390')
+      await shot(page, '28c-duel-landscape-menu-sheet-844x390')
       await page.locator('.sheet-head button[aria-label="关闭"]').click()
       await page.waitForTimeout(250)
       await page.setViewportSize({ width: 932, height: 430 })
@@ -1371,7 +1442,7 @@ async function scenarioI(browser) {
       assert(!ov2.bodyOverflowX, '932×430 不应横向溢出')
       const bottomBox = await page.locator('.duel-bottom').boundingBox()
       assert(bottomBox && bottomBox.y + bottomBox.height <= 432, `932×430 底部栏应在屏幕内：${JSON.stringify(bottomBox)}`)
-      await shot(page, '28c-duel-landscape-932x430')
+      await shot(page, '28d-duel-landscape-932x430')
     })
     await ctx.close()
   }

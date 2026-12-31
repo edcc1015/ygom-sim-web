@@ -133,6 +133,7 @@ export function DuelCardTile(props: DuelCardTileProps) {
         infoMark={props.infoMark}
         className={cls}
         fieldStats={showStats}
+      dataKey={instance.key}
         handlers={allHandlers as unknown as Record<string, unknown>}
       >
         {defense ? (

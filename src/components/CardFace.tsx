@@ -32,6 +32,8 @@ export interface CardFaceProps {
   ariaLabel?: string
   /** 场上有卡图时的附加叠加层（等级/攻守等），同时为角标让出位置 */
   fieldStats?: boolean
+  /** 稳定卡牌键（供横屏 MD 风格卡牌操作按钮定位到卡片） */
+  dataKey?: string
   children?: ReactNode
 }
 
@@ -108,6 +110,7 @@ export function CardFace(props: CardFaceProps) {
     <div
       className={cls}
       role="button"
+      data-card-key={props.dataKey}
       aria-label={props.ariaLabel ?? `${name}${faceDown ? '（里侧）' : ''}`}
       {...props.handlers}
     >
