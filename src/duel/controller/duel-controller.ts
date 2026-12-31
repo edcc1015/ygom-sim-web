@@ -550,7 +550,7 @@ export class DuelController {
           }
           case SelectIdleCMDAction.TO_BP: return '进入战斗阶段'
           case SelectIdleCMDAction.TO_EP: return '结束回合'
-          case SelectIdleCMDAction.SHUFFLE: return '洗切卡组'
+          case SelectIdleCMDAction.SHUFFLE: return '洗切手牌'
           default: return '（空闲操作）'
         }
       }

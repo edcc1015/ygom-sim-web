@@ -958,7 +958,7 @@ export function DuelPage() {
             <button className="btn gold" data-testid="special-summon-btn" onClick={() => setSpecialSummonOpen(true)} title="可从额外卡组/手牌/场上等特殊召唤的怪兽（如同调、超量、连接、灵摆、融合召唤）">特殊召唤（{prompt.specialSummons.length}）</button>
           )}
           {prompt.toBp && <button className="btn" onClick={() => submit(Response.idle(SelectIdleCMDAction.TO_BP, null))}>进入战斗阶段</button>}
-          {prompt.shuffle && <button className="btn" onClick={() => submit(Response.idle(SelectIdleCMDAction.SHUFFLE, null))}>洗切卡组</button>}
+          {prompt.shuffle && <button className="btn" onClick={() => submit(Response.idle(SelectIdleCMDAction.SHUFFLE, null))} title="按规则随机洗切自己的手牌顺序（每个阶段一次，不改变卡组顶与卡组顺序；可忽略）">洗切手牌</button>}
           {prompt.toEp && <button className="btn primary grow" onClick={() => submit(Response.idle(SelectIdleCMDAction.TO_EP, null))}>结束回合</button>}
         </>
       )
