@@ -270,15 +270,17 @@ describe('route-graph：展开节点 → 树状路线图（卡牌节点 + 分类
     const bulbAct = g.nodes.find((n) => n.card?.code === 67441435 && n.tone === 'effect')!
     expect(bulbAct.step).toBe(2)
     expect(g.edges.find((e) => e.to === bulbAct.id)).toMatchObject({ from: burial.id, label: '发动效果', tone: 'effect' })
-    // 特殊召唤连到发动效果；丢弃/除外批注在特召节点上（不占步数）
+    // 特殊召唤由「成长的鳞茎」自身效果触发：从发动节点连到特召节点；效果引发的特召不覆盖当前效果来源
     const spec = g.nodes.find((n) => n.card?.code === 67441435 && n.tone === 'summon')!
     expect(spec.step).toBe(3)
     expect(g.edges.find((e) => e.to === spec.id)).toMatchObject({ from: bulbAct.id, label: '特殊召唤', tone: 'summon' })
-    expect(spec.moves.map((m) => [m.label, m.why])).toEqual([['丢弃', ''], ['除外', '']])
-    // 回手为黄色检索类边；此前未登场的卡连到当前效果来源（特召节点），步数为 4
+    // 丢弃/除外批注仍归属当前效果来源（发动效果的卡），不占步数
+    expect(spec.moves).toEqual([])
+    expect(bulbAct.moves.map((m) => [m.label, m.why])).toEqual([['丢弃', ''], ['除外', '']])
+    // 回手为黄色检索类边，同样严格从当前效果来源连出（而不是从火焰毒蛇此前的节点），步数为 4
     const back = g.edges.find((e) => e.label === '回手')
     expect(back?.tone).toBe('search')
-    expect(g.byId.get(back!.from)?.id).toBe(spec.id)
+    expect(back?.from).toBe(bulbAct.id)
     expect(g.byId.get(back!.to)?.step).toBe(4)
     // 攻击（橙）→ 战斗（橙）→ 伤害（橙）：伤害取「500 点」而非「玩家2」
     const atk = g.nodes.find((n) => n.tone === 'battle' && n.type === 'card')!
@@ -299,6 +301,45 @@ describe('route-graph：展开节点 → 树状路线图（卡牌节点 + 分类
     expect(g.stepCount).toBe(10)
     expect(g.roots).toContain(pot.id)
     expect(pot.rootLabel).toBe('发动魔法')
+  })
+
+  it('严格归因：A 送墓/回手之后由 B 的效果特殊召唤 A → 箭头从 B 连到 A，而不是从 A 之前的送墓/回手节点接续', () => {
+    const g = buildRouteGraph([
+      node('n1', { kind: 'activate', title: '发动效果', cards: [card(97556336, '无垢者 米底乌斯')] }),
+      node('n2', { kind: 'toHand', title: '加入手牌', text: '「耀圣之花诗 卢西娜」从卡组加入手牌（效果）', cards: [card(13597785, '耀圣之花诗 卢西娜')] }),
+      node('n3', { kind: 'special', title: '特殊召唤', cards: [card(13597785, '耀圣之花诗 卢西娜')] }), // 同一效果：检索后特召，来源仍是米底乌斯
+      node('n4', { kind: 'activate', title: '发动效果', cards: [card(13597785, '耀圣之花诗 卢西娜')] }),
+      node('n5', { kind: 'toDeck', title: '返回卡组', text: '「耀圣之花诗 卢西娜」从怪兽区返回卡组（效果）', cards: [card(13597785, '耀圣之花诗 卢西娜')] }),
+      node('n6', { kind: 'activate', title: '发动效果', cards: [card(5559570, '高傲自豪之耀圣诗')] }),
+      node('n7', { kind: 'toDeck', title: '返回额外卡组', text: '「高傲自豪之耀圣诗」从怪兽区返回额外卡组（效果）', cards: [card(5559570, '高傲自豪之耀圣诗')] }),
+      node('n8', { kind: 'special', title: '特殊召唤', cards: [card(13597785, '耀圣之花诗 卢西娜')] }), // B 的效果把 A 从卡组/额外特召
+      node('n9', { kind: 'special', title: '特殊召唤', cards: [card(56651978, '耀圣之风诗 蕾吉娜')] }), // 同一 B 效果连续特召第二张
+      node('n10', { kind: 'toGrave', title: '送去墓地', text: '「耀圣之花诗 卢西娜」从手牌送去墓地（效果）', cards: [card(13597785, '耀圣之花诗 卢西娜')] }),
+    ])
+    const n = (id: string) => g.byId.get(g.nodes.find((x) => x.id === id)!.id)!
+    void n
+    const nodesOf = (code: number, tone?: string) => g.nodes.filter((x) => x.card?.code === code && (!tone || x.tone === tone))
+    const m1 = nodesOf(97556336, 'effect')[0]
+    const search = nodesOf(13597785, 'search')[0]
+    const sp1 = nodesOf(13597785, 'summon')[0]
+    const actA = nodesOf(13597785, 'effect')[0]
+    const backDeck = nodesOf(13597785, 'effect').find((x) => x.id !== actA.id)!
+    // 检索与特召都从效果来源米底乌斯连出（特召不再接在检索节点之后）
+    expect(g.edges.find((e) => e.to === search.id)?.from).toBe(m1.id)
+    expect(g.edges.find((e) => e.to === sp1.id)).toMatchObject({ from: m1.id, label: '特殊召唤', tone: 'summon' })
+    // 返回卡组从发动效果的卢西娜连出（不是从卢西娜之前的节点）
+    expect(g.edges.find((e) => e.to === backDeck.id)?.from).toBe(actA.id)
+    // B（高傲自豪之耀圣诗 的发动节点）→ 卢西娜 特召 / 蕾吉娜 特召（同一效果连续特召都连到 B）
+    const actB = nodesOf(5559570, 'effect')[0]
+    const sp2 = nodesOf(13597785, 'summon')[1]
+    const sp3 = nodesOf(56651978, 'summon')[0]
+    expect(g.edges.find((e) => e.to === sp2.id)).toMatchObject({ from: actB.id, label: '特殊召唤', tone: 'summon' })
+    expect(g.edges.find((e) => e.to === sp3.id)).toMatchObject({ from: actB.id, label: '特殊召唤', tone: 'summon' })
+    // 不应存在从旧「检索/返回卡组」节点连到特召的假因果
+    expect(g.edges.some((e) => (e.from === search.id || e.from === backDeck.id) && /特殊召唤/.test(e.label))).toBe(false)
+    // 之后由 B 效果送去墓地的卢西娜：小卡批注挂在 B 的发动节点上
+    expect(actB.moves.some((m) => m.card.code === 13597785 && m.label === '送墓')).toBe(true)
+    void n
   })
 
   it('旧录制/引擎分批事件兼容：作为素材节点合并到随后的同调召唤（素材从场上怪兽以红色箭头汇合），连续重复召唤合并，步数连续', () => {

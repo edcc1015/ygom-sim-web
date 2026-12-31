@@ -26,6 +26,8 @@ export interface GraphNode {
   id: string
   type: 'card' | 'pill'
   kind: RouteNodeKind
+  /** 节点动作标题（如 发动魔法 / 通常召唤 / 同调召唤 / 检索 / 回卡组） */
+  title: string
   /** 卡牌节点显示的卡牌（pill 节点为空） */
   card?: RouteCard
   /** pill 节点主文字 */
@@ -155,7 +157,7 @@ export function buildRouteGraph(routeNodes: RouteNode[]): RouteGraph {
   const lastByCode = new Map<number, string>()
   /** 每张卡最近一次作为召唤怪兽登场的节点（同调等召唤素材优先连到场上怪兽） */
   const lastMonsterByCode = new Map<number, string>()
-  /** 当前效果来源节点：紧随其后的抽卡/送墓/检索/特殊召唤等结果连到该节点 */
+  /** 当前效果来源节点（严格归因）：由哪张卡发动的效果触发了后续的抽卡/检索/送墓/特殊召唤等 */
   let effectNode: string | null = null
   let lastAttack: string | null = null
   let lastBattle: string | null = null
@@ -192,7 +194,7 @@ export function buildRouteGraph(routeNodes: RouteNode[]): RouteGraph {
     const id = nextId()
     const parent = opts.parent ?? null
     const gn: GraphNode = {
-      id, type: 'card', kind: opts.kind, card,
+      id, type: 'card', kind: opts.kind, title: opts.node?.title || opts.rootLabel || opts.kind, card,
       tone: opts.tone, note: opts.note,
       rootLabel: parent ? undefined : opts.rootLabel,
       turn: opts.node?.turn, player: opts.node?.player,
@@ -227,7 +229,7 @@ export function buildRouteGraph(routeNodes: RouteNode[]): RouteGraph {
     const id = nextId()
     const parent = opts.parent ?? null
     const gn: GraphNode = {
-      id, type: 'pill', kind: opts.kind, pill,
+      id, type: 'pill', kind: opts.kind, title: opts.node?.title || opts.rootLabel || pill, pill,
       tone: opts.tone, note: opts.note,
       rootLabel: parent ? undefined : (opts.rootLabel ?? pill),
       turn: opts.node?.turn, player: opts.node?.player,
@@ -311,14 +313,13 @@ export function buildRouteGraph(routeNodes: RouteNode[]): RouteGraph {
             matSources.push(src)
           }
         } else if (isNormal) {
+          // 通常召唤不是卡牌效果触发：从这张卡上一次被检索/抽到/加入手牌的位置连出
           const prev = first.code ? lastByCode.get(first.code) : undefined
           if (prev && byId.has(prev)) parent = prev
         } else {
-          const prev = first.code ? lastByCode.get(first.code) : undefined
-          // 由效果/检索结果特殊召唤时优先连到那张被检索/加入手牌的卡；否则连到当前效果来源
-          if (prev && byId.has(prev) && byId.get(prev)!.tone === 'search') parent = prev
-          else if (effectNode && byId.has(effectNode) && effectNode !== prev) parent = effectNode
-          else if (prev && byId.has(prev)) parent = prev
+          // 严格归因：由哪张卡的效果触发了这次特殊召唤，就从那张卡连出新箭头到被召唤的卡；
+          // 绝不从被召唤卡之前的送墓/回手节点接续（避免「A 送墓 → A 特殊召唤」的假因果）。
+          if (effectNode && byId.has(effectNode)) parent = effectNode
         }
         const id = addCardNode(first, {
           kind, tone: 'summon', step,
@@ -334,7 +335,17 @@ export function buildRouteGraph(routeNodes: RouteNode[]): RouteGraph {
           // 素材卡后续再被提到（如从墓地苏生）时连到召唤节点之后
           if (sn.card?.code) lastByCode.set(sn.card.code, id)
         }
-        effectNode = id
+        if (isNormal) {
+          // 通常召唤是玩家动作：中断上一个效果来源
+          effectNode = null
+        } else if (kind === 'special') {
+          // 效果引发的特殊召唤不覆盖当前效果来源：同一效果连续特召多张卡时都从原效果卡连出；
+          // 带素材的特殊召唤（极少见）才视为新的来源节点
+          if (mats.length) effectNode = id
+        } else {
+          // 同调/融合/超量/连接/仪式/灵摆召唤成功后，随后由召唤触发的效果归属这只召唤怪兽
+          effectNode = id
+        }
         break
       }
 
@@ -342,10 +353,10 @@ export function buildRouteGraph(routeNodes: RouteNode[]): RouteGraph {
         if (!first) break
         const prev = first.code ? lastByCode.get(first.code) : undefined
         const parent = prev && byId.has(prev) ? prev : rootParent()
-        const id = addCardNode(first, {
+        addCardNode(first, {
           kind, tone: 'effect', step, parent, edgeLabel: '盖放', edgeTone: 'effect', rootLabel: '盖放', node: rn,
         })
-        effectNode = id
+        effectNode = null
         break
       }
 
@@ -417,8 +428,9 @@ export function buildRouteGraph(routeNodes: RouteNode[]): RouteGraph {
           break
         }
         for (const c of cards) {
+          // 严格归因：检索/回收/回手/返回卡组等由当前效果卡触发，从效果卡连到被移动的卡
           const prev = c.code ? lastByCode.get(c.code) : undefined
-          const parent = prev && byId.has(prev) && prev !== effectNode ? prev : rootParent()
+          const parent = rootParent() ?? (prev && byId.has(prev) ? prev : null)
           addCardNode(c, {
             kind, tone, step, parent, edgeLabel: label, edgeTone: tone, rootLabel: label, node: rn,
           })
@@ -435,6 +447,7 @@ export function buildRouteGraph(routeNodes: RouteNode[]): RouteGraph {
           kind, tone: 'misc', step, parent, edgeLabel: '表示形式', edgeTone: 'misc', rootLabel: '变更表示形式',
           note: pos, node: rn,
         })
+        effectNode = null
         break
       }
 
@@ -449,6 +462,7 @@ export function buildRouteGraph(routeNodes: RouteNode[]): RouteGraph {
           rootLabel: '攻击', note, node: rn,
         })
         lastAttack = id
+        effectNode = null
         break
       }
 
