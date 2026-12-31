@@ -174,16 +174,18 @@ async function clickActionAndPlace(page, label) {
 /** 若回合玩家持有速攻魔法等可在自己连锁上响应的卡牌，引擎会弹出 MD 风格连锁确认弹窗：点击「不发动」直到弹窗消失 */
 async function passOptionalChains(page) {
   const popup = page.locator('[data-testid="chain-popup"]')
-  for (let i = 0; i < 4; i++) {
-    if (await popup.count()) {
-      const decline = popup.locator('[data-testid="chain-decline-btn"]')
-      if (await decline.count()) {
-        await decline.first().click()
-        await page.waitForTimeout(380)
-        continue
-      }
+  // 连锁弹窗可能在结算后稍晚出现：每轮最多等约 1 秒确认是否弹出，再点「不发动」
+  for (let round = 0; round < 5; round++) {
+    let seen = false
+    for (let w = 0; w < 8; w++) {
+      if (await popup.count()) { seen = true; break }
+      await page.waitForTimeout(120)
     }
-    break
+    if (!seen) return
+    const decline = popup.locator('[data-testid="chain-decline-btn"]')
+    if (!(await decline.count())) return
+    await decline.first().click()
+    await page.waitForTimeout(380)
   }
 }
 
@@ -387,23 +389,25 @@ async function scenarioA(browser) {
 
   await step('效果发动：发动强欲之壶抽 2 张卡', async () => {
     const before = await page.locator('.duel-hand-card').count()
-    // 可发动的卡牌：黄铜色静态描边 + 外层静态细框（.gc-aura），无发光、无循环动画
+    // 可发动的卡牌：黄铜色描边 + 呼吸光晕 + 环绕漂浮的淡金色荧光粒子（.gc-aura）
     const potCard = page.locator('.duel-hand-card .gcard.activatable', { hasText: '强欲之壶' }).first()
     await potCard.waitFor({ timeout: 4000 })
     const auraInfo = await potCard.evaluate((el) => {
       const aura = el.parentElement?.querySelector('.gc-aura')
+      const mote = aura?.querySelector('i')
+      const moteCs = mote ? getComputedStyle(mote) : null
       const cardCs = getComputedStyle(el)
-      const auraCs = aura ? getComputedStyle(aura) : null
       return {
         hasAura: Boolean(aura), motes: aura ? aura.querySelectorAll('i').length : 0,
-        outlineWidth: cardCs.outlineWidth, outlineColor: cardCs.outlineColor, cardAnim: cardCs.animationName, auraAnim: auraCs?.animationName ?? '',
+        moteAnim: moteCs?.animationName ?? '', cardAnim: cardCs.animationName,
+        outlineWidth: cardCs.outlineWidth, outlineColor: cardCs.outlineColor,
       }
     })
-    assert(auraInfo.hasAura && auraInfo.motes === 0, `可发动卡牌应带静态外框且无漂浮粒子：${JSON.stringify(auraInfo)}`)
-    assert(auraInfo.cardAnim === 'none' && auraInfo.auraAnim === 'none', `可发动卡牌不应有循环动画：${JSON.stringify(auraInfo)}`)
+    assert(auraInfo.hasAura && auraInfo.motes >= 8, `可发动卡牌应带环绕荧光粒子光环：${JSON.stringify(auraInfo)}`)
+    assert(auraInfo.moteAnim.includes('aura-mote') && auraInfo.cardAnim.includes('activatable-pulse'), `荧光粒子/呼吸光晕动画未生效：${JSON.stringify(auraInfo)}`)
     assert(parseFloat(auraInfo.outlineWidth) >= 2 && /210, 160, 74/.test(auraInfo.outlineColor), `可发动卡牌黄铜描边异常：${JSON.stringify(auraInfo)}`)
     await page.waitForTimeout(250)
-    await shot(page, '20c-activatable-390x844')
+    await shot(page, '20c-activatable-aura-390x844')
     await page.locator('.duel-hand-card .gcard', { hasText: '强欲之壶' }).first().click()
     await clickActionAndPlace(page, '发动 强欲之壶')
     await passOptionalChains(page)

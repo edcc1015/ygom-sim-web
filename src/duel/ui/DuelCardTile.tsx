@@ -28,6 +28,23 @@ const STAR_PATH = 'M8 3.7 L9.146 6.722 L12.375 6.879 L9.854 8.903 L10.704 12.021
 const LINK_HEX = '8,1.2 13.9,4.6 13.9,11.4 8,14.8 2.1,11.4 2.1,4.6'
 const SHIELD_PATH = 'M8 1.4 L13.4 3.4 V8 C13.4 11.4 11 13.6 8 14.6 C5 13.6 2.6 11.4 2.6 8 V3.4 Z'
 
+// 可发动荧光粒子：围绕卡牌四周漂浮的淡金色光点（位置为 aura 盒内百分比、延迟/时长/横向漂移）
+const AURA_MOTES: { left?: string; right?: string; top: string; dl: string; dur: string; dx: string }[] = [
+  { left: '6%', top: '10%', dl: '0s', dur: '2.3s', dx: '1px' },
+  { left: '28%', top: '0%', dl: '0.6s', dur: '2.6s', dx: '-1px' },
+  { left: '52%', top: '3%', dl: '1.1s', dur: '2.2s', dx: '1.5px' },
+  { left: '76%', top: '0%', dl: '0.3s', dur: '2.5s', dx: '-1px' },
+  { left: '96%', top: '14%', dl: '0.9s', dur: '2.4s', dx: '1px' },
+  { left: '99%', top: '38%', dl: '1.4s', dur: '2.7s', dx: '-1.5px' },
+  { left: '97%', top: '64%', dl: '0.2s', dur: '2.2s', dx: '1px' },
+  { left: '88%', top: '90%', dl: '1.0s', dur: '2.5s', dx: '-1px' },
+  { left: '64%', top: '98%', dl: '0.5s', dur: '2.3s', dx: '1px' },
+  { left: '38%', top: '97%', dl: '1.3s', dur: '2.6s', dx: '-1px' },
+  { left: '12%', top: '92%', dl: '0.7s', dur: '2.4s', dx: '1.5px' },
+  { left: '1%', top: '66%', dl: '1.5s', dur: '2.2s', dx: '-1px' },
+  { left: '2%', top: '38%', dl: '0.4s', dur: '2.7s', dx: '1px' },
+]
+
 /** 等级 / 阶级图标：橙红（等级）或黑金（阶级）的圆球 + 黄色五角星，与卡牌上的等级图标同款 */
 function StarOrb(props: { dark?: boolean }) {
   return (
@@ -50,9 +67,21 @@ function LinkHex(props: { value: number }) {
   )
 }
 
-/** 可发动卡牌外层的静态细框（不发光、不浮动，只保留可辨识的黄铜色轮廓） */
+/** 可发动卡牌周围的淡金色荧光光环与漂浮粒子（黄铜色系，贴合整体配色） */
 function ActivatableAura() {
-  return <span className="gc-aura" aria-hidden="true" />
+  return (
+    <span className="gc-aura" aria-hidden="true">
+      {AURA_MOTES.map((m, i) => (
+        <i
+          key={i}
+          style={{
+            left: m.left, right: m.right, top: m.top,
+            ['--dl' as string]: m.dl, ['--dur' as string]: m.dur, ['--dx' as string]: m.dx,
+          }}
+        />
+      ))}
+    </span>
+  )
 }
 
 /** 可点按 / 长按的场上或手牌卡牌 */

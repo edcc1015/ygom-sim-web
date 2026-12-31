@@ -258,14 +258,17 @@ ul { margin: 0; padding: 0; list-style: none; }
 
 /* ---------- 弹层（磨砂玻璃：半透明墨色底 + 背景模糊，可隐约看到背后的场地） ---------- */
 .backdrop {
-  position: fixed; inset: 0; background: rgba(5, 6, 10, 0.52); z-index: 100;
+  position: fixed; inset: 0; background: rgba(5, 6, 10, 0.34); z-index: 100;
   display: flex; align-items: flex-end; justify-content: center;
   animation: fade-in 180ms var(--ease);
 }
 .backdrop.center { align-items: center; padding: 16px; }
+/* 弹层采用磨砂玻璃：半透明墨色底 + 背景模糊，可隐约看到被模糊的背景（决斗场地 / 页面内容） */
 .sheet {
   width: 100%; max-width: 560px; max-height: 82dvh;
-  background: var(--panel);
+  background-image: linear-gradient(180deg, rgba(20, 23, 30, 0.74), rgba(12, 14, 18, 0.84));
+  -webkit-backdrop-filter: blur(18px) saturate(130%);
+  backdrop-filter: blur(18px) saturate(130%);
   border: 1px solid var(--line-2); border-bottom: 0;
   border-radius: 16px 16px 0 0; display: flex; flex-direction: column;
   padding-bottom: var(--safe-bottom);
@@ -275,29 +278,18 @@ ul { margin: 0; padding: 0; list-style: none; }
 .sheet.tall { max-height: 92dvh; min-height: 60dvh; }
 .modal {
   width: 100%; max-width: 480px; max-height: 84dvh;
-  background: var(--panel);
+  background-image: linear-gradient(180deg, rgba(20, 23, 30, 0.76), rgba(12, 14, 18, 0.86));
+  -webkit-backdrop-filter: blur(18px) saturate(130%);
+  backdrop-filter: blur(18px) saturate(130%);
   border: 1px solid var(--line-2); border-radius: 16px;
   display: flex; flex-direction: column; overflow: hidden;
   animation: pop-in 200ms var(--ease);
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.4);
 }
-/* 决斗中的弹层采用磨砂玻璃：半透明墨色底 + 背景模糊，可隐约看到被模糊的场地；
-   其它页面的弹层保持实色底，避免正文透过弹层干扰阅读。 */
-.duel-page .backdrop { background: rgba(5, 6, 10, 0.36); }
-.duel-page .sheet {
-  background-image: linear-gradient(180deg, rgba(20, 23, 30, 0.72), rgba(12, 14, 18, 0.82));
-  -webkit-backdrop-filter: blur(18px) saturate(130%);
-  backdrop-filter: blur(18px) saturate(130%);
-}
-.duel-page .modal {
-  background-image: linear-gradient(180deg, rgba(20, 23, 30, 0.76), rgba(12, 14, 18, 0.84));
-  -webkit-backdrop-filter: blur(18px) saturate(130%);
-  backdrop-filter: blur(18px) saturate(130%);
-}
 /* 玻璃弹层内的列表行略作半透明，让模糊的背景透出来；不支持的浏览器回退为不透明墨色底 */
-.duel-page .sheet .result-row, .duel-page .modal .result-row { background: rgba(29, 33, 42, 0.55); }
+.sheet .result-row, .modal .result-row { background: rgba(29, 33, 42, 0.55); }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .duel-page .sheet, .duel-page .modal { background: var(--bg-2); }
+  .sheet, .modal { background: var(--bg-2); }
   .pick-sheet { background: var(--bg-2) !important; }
   .chain-popup { background: var(--bg-2) !important; }
 }
@@ -313,7 +305,8 @@ ul { margin: 0; padding: 0; list-style: none; }
 .no-anim .backdrop, .no-anim .sheet, .no-anim .modal { animation: none !important; }
 .no-anim * { transition: none !important; }
 @media (prefers-reduced-motion: reduce) {
-  .backdrop, .sheet, .modal, .pick-sheet, .pick-sheet-backdrop, .chain-popup, .chain-popup-backdrop { animation: none; }
+  .backdrop, .sheet, .modal, .pick-sheet, .pick-sheet-backdrop, .chain-popup, .chain-popup-backdrop, .gcard.activatable, .gc-aura::before, .gc-aura i { animation: none; }
+  .gc-aura i { opacity: 0.9; }
 }
 
 .toast-wrap { position: fixed; left: 0; right: 0; bottom: calc(72px + var(--safe-bottom)); z-index: 200; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; padding: 0 16px; }
@@ -435,8 +428,36 @@ ul { margin: 0; padding: 0; list-style: none; }
 /* 可交互状态：静态描边，无发光与循环动画 */
 .gcard.selectable { outline: 2px solid rgba(238, 240, 245, 0.85); outline-offset: 1px; }
 /* 可发动：黄铜色描边 + 外层静态细框（.gc-aura 由 DuelCardTile 渲染在卡牌同级） */
-.gcard.activatable { outline: 2px solid var(--accent); outline-offset: 1px; }
-.gc-aura { position: absolute; inset: -4px; border-radius: 10px; border: 1px solid rgba(210, 160, 74, 0.45); pointer-events: none; }
+/* 可发动卡牌：黄铜色描边 + 呼吸光晕 + 环绕漂浮的淡金色荧光粒子（.gc-aura 由 DuelCardTile 渲染在卡牌同级） */
+.gcard.activatable {
+  outline: 2px solid var(--accent); outline-offset: 1px;
+  box-shadow: 0 0 8px 1px rgba(210, 160, 74, 0.7), 0 0 18px 4px rgba(210, 160, 74, 0.36);
+  animation: activatable-pulse 1.9s ease-in-out infinite;
+}
+@keyframes activatable-pulse {
+  0%, 100% { box-shadow: 0 0 7px 1px rgba(210, 160, 74, 0.62), 0 0 16px 3px rgba(210, 160, 74, 0.3); }
+  50% { box-shadow: 0 0 12px 2px rgba(240, 205, 130, 0.95), 0 0 26px 7px rgba(210, 160, 74, 0.52); }
+}
+.gc-aura { position: absolute; inset: -4px; border-radius: 10px; border: 1px solid rgba(227, 183, 101, 0.45); pointer-events: none; }
+.gc-aura::before {
+  content: ''; position: absolute; inset: -1px; border-radius: inherit;
+  border: 1.5px solid rgba(240, 214, 150, 0.85);
+  box-shadow: 0 0 10px 2px rgba(210, 160, 74, 0.58), 0 0 24px 8px rgba(210, 160, 74, 0.32);
+  animation: aura-breathe 1.9s ease-in-out infinite;
+}
+@keyframes aura-breathe { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
+.gc-aura i {
+  position: absolute; width: 4px; height: 4px; margin: -2px 0 0 -2px; border-radius: 50%;
+  background: radial-gradient(circle, #fff8e1 0 25%, #f2cc7c 55%, rgba(210, 160, 74, 0) 75%);
+  box-shadow: 0 0 5px 1px rgba(242, 208, 136, 0.9), 0 0 10px 3px rgba(210, 160, 74, 0.45);
+  opacity: 0; animation: aura-mote var(--dur, 2.4s) ease-in-out infinite; animation-delay: var(--dl, 0s);
+}
+@keyframes aura-mote {
+  0% { opacity: 0; transform: translate(0, 3px) scale(0.5); }
+  22% { opacity: 1; transform: translate(0, 0) scale(1); }
+  62% { opacity: 0.9; transform: translate(var(--dx, 1px), -3px) scale(0.9); }
+  100% { opacity: 0; transform: translate(calc(var(--dx, 1px) * 1.8), -8px) scale(0.35); }
+}
 .gcard.selected { outline: 2px solid var(--green); outline-offset: 1px; transform: translateY(-2px); }
 .gcard.dim { opacity: 0.45; }
 .gcard.targetable { outline: 2px dashed var(--red); outline-offset: 1px; }
