@@ -3,17 +3,18 @@
 // 所有读写错误统一转换为带中文用户提示的 StorageError（配额不足 → kind 'quota'）。
 
 export const DB_NAME = 'card-training-sim'
-export const DB_VERSION = 1
+export const DB_VERSION = 2
 
-export type StoreName = 'decks' | 'records' | 'settings' | 'meta'
+export type StoreName = 'decks' | 'records' | 'settings' | 'meta' | 'recordings'
 
-export const STORE_NAMES: readonly StoreName[] = ['decks', 'records', 'settings', 'meta']
+export const STORE_NAMES: readonly StoreName[] = ['decks', 'records', 'settings', 'meta', 'recordings']
 
 const STORE_KEY_PATHS: Record<StoreName, string> = {
   decks: 'id',
   records: 'id',
   settings: 'key',
   meta: 'key',
+  recordings: 'id',
 }
 
 export type StorageErrorKind = 'quota' | 'unavailable' | 'unknown'

@@ -774,6 +774,9 @@ ul { margin: 0; padding: 0; list-style: none; }
   background: rgba(20, 23, 30, 0.92);
 }
 .duel-float-stack .pick-panel .btn-row { padding: 8px 12px; }
+/* 浮层面板内的完整提示文本（不截断，可自动换行） */
+.float-prompt-text { padding: 10px 12px 2px; font-size: 13px; line-height: 1.55; white-space: normal; overflow-wrap: anywhere; }
+.float-prompt-text .hint { color: var(--accent-hi); font-size: 12px; margin-top: 4px; }
 
 .pick-panel { border-top: 1px solid var(--line); }
 .pick-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px 4px; }
@@ -951,3 +954,40 @@ ul { margin: 0; padding: 0; list-style: none; }
   .duel-hand-opp .mini-back { height: 20px; width: 14px; }
   .duel-player-bar { min-height: 32px; padding: 2px 6px; }
 }
+
+/* ---------- 录制展开路线 / 路线图查看 ---------- */
+.rec-indicator {
+  flex: none; display: inline-flex; align-items: center; gap: 4px;
+  padding: 2px 6px; border-radius: 6px;
+  background: rgba(229, 72, 77, 0.14); border: 1px solid rgba(229, 72, 77, 0.55);
+  color: #ff8a8f; font-size: 10.5px; font-weight: 700; letter-spacing: 0.4px; line-height: 1.4;
+  white-space: nowrap;
+}
+.rec-indicator .rec-dot {
+  width: 7px; height: 7px; border-radius: 50%; background: #ef4444; flex: none;
+  box-shadow: 0 0 6px rgba(239, 68, 68, 0.85);
+  animation: rec-blink 1.3s ease-in-out infinite;
+}
+@keyframes rec-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+.no-anim .rec-indicator .rec-dot { animation: none; }
+@media (prefers-reduced-motion: reduce) { .rec-indicator .rec-dot { animation: none; } }
+
+.route-list { display: flex; flex-direction: column; gap: 8px; }
+.route-row {
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+}
+.route-row-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.route-row-title { font-size: 14px; font-weight: 500; color: var(--text); line-height: 1.35; }
+.route-row-meta { line-height: 1.45; }
+.route-row-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.route-viewer { display: flex; flex-direction: column; gap: 8px; }
+.route-viewer-head { display: flex; align-items: center; gap: 8px; }
+.route-viewer-name { font-size: 15px; font-weight: 700; color: var(--text); }
+.route-viewer-loading { padding: 24px 0; text-align: center; }
+.route-image-wrap {
+  border-radius: 10px; overflow: hidden; border: 1px solid var(--line); background: #0d0f14;
+}
+.route-image-wrap img { display: block; width: 100%; height: auto; user-select: none; -webkit-user-select: none; }
+.route-image-wrap.zoomed { overflow: auto; max-height: 60dvh; -webkit-overflow-scrolling: touch; }
+.route-image-wrap.zoomed img { width: 760px; max-width: none; }

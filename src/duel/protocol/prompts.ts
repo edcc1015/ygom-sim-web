@@ -8,7 +8,7 @@ import type {
   PlacePrompt, PositionPrompt, RpsPrompt, Seat, SortCardPrompt, SumPrompt, TributePrompt, UnselectCardPrompt, YesNoPrompt,
 } from '../state/types'
 
-export type DescriptionResolver = (desc: bigint) => string
+export type DescriptionResolver = (desc: bigint, ctx?: { cardCode?: number; location?: number; number?: number }) => string
 
 type Loc = { code: number; controller: number; location: number; sequence: number; position?: number; overlay_sequence?: number }
 
@@ -42,7 +42,7 @@ export function buildPrompt(msg: OcgMessage, step: number, describe: Description
         posChanges: msg.pos_changes.map(ref),
         monsterSets: msg.monster_sets.map(ref),
         spellSets: msg.spell_sets.map(ref),
-        activates: msg.activates.map((c) => ({ ...ref(c), description: describe(c.description), descIndex: descIndexFor(c.description, c.code) })),
+        activates: msg.activates.map((c) => ({ ...ref(c), description: describe(c.description, { cardCode: c.code, location: c.location }), descIndex: descIndexFor(c.description, c.code) })),
         toBp: msg.to_bp, toEp: msg.to_ep, shuffle: msg.shuffle,
       }
       return p
@@ -50,7 +50,7 @@ export function buildPrompt(msg: OcgMessage, step: number, describe: Description
     case OcgMessageType.SELECT_BATTLECMD: {
       const p: BattlePrompt = {
         kind: 'battle', messageType: msg.type, player: msg.player as Seat, step,
-        chains: msg.chains.map((c) => ({ ...ref(c), description: describe(c.description), descIndex: descIndexFor(c.description, c.code) })),
+        chains: msg.chains.map((c) => ({ ...ref(c), description: describe(c.description, { cardCode: c.code, location: c.location }), descIndex: descIndexFor(c.description, c.code) })),
         attacks: msg.attacks.map((c) => ({ ...ref(c), canDirect: c.can_direct })),
         toM2: msg.to_m2, toEp: msg.to_ep,
       }
@@ -59,7 +59,7 @@ export function buildPrompt(msg: OcgMessage, step: number, describe: Description
     case OcgMessageType.SELECT_CHAIN: {
       const p: ChainPrompt = {
         kind: 'chain', messageType: msg.type, player: msg.player as Seat, step,
-        selects: msg.selects.map((c) => ({ ...ref(c), description: describe(c.description), descIndex: descIndexFor(c.description, c.code) })),
+        selects: msg.selects.map((c) => ({ ...ref(c), description: describe(c.description, { cardCode: c.code, location: c.location }), descIndex: descIndexFor(c.description, c.code) })),
         forced: msg.forced, speCount: msg.spe_count, hintTiming: msg.hint_timing, hintTimingOther: msg.hint_timing_other,
       }
       return p
@@ -67,7 +67,7 @@ export function buildPrompt(msg: OcgMessage, step: number, describe: Description
     case OcgMessageType.SELECT_EFFECTYN: {
       const p: EffectYnPrompt = {
         kind: 'effectYn', messageType: msg.type, player: msg.player as Seat, step,
-        card: ref(msg), description: describe(msg.description), descIndex: descIndexFor(msg.description, msg.code),
+        card: ref(msg), description: describe(msg.description, { cardCode: msg.code, location: msg.location }), descIndex: descIndexFor(msg.description, msg.code),
       }
       return p
     }

@@ -34,6 +34,7 @@ export class DuelLoop {
   private step = 0
   private lastRetried = false
   private ended = false
+  private lastSnapshot: DuelSnapshot | null = null
 
   readonly session: EngineSession
 
@@ -115,6 +116,38 @@ export class DuelLoop {
       diagnostics.push({ kind: 'lifecycle', severity: 'error', message: `构建快照失败：${String(e)}`, step: this.step })
       throw e
     }
+    // 攻击/战斗消息只含位置不含卡密：用当前或上一次快照按位置回填卡密（供日志与展开路线使用）
+    const findCode = (loc: { controller?: number; location?: number; sequence?: number } | null | undefined): number => {
+      if (!loc || loc.controller === undefined || loc.location === undefined || loc.sequence === undefined) return 0
+      for (const snap of [snapshot, this.lastSnapshot]) {
+        if (!snap) continue
+        const p = snap.players[loc.controller]
+        if (loc.location === 0x04 || loc.location === 0x100) {
+          if (loc.location === 0x100 && p?.fzone) return p.fzone.code
+          const inst = p?.mzone?.[loc.sequence]
+          if (inst) return inst.code
+          if (loc.sequence >= 5 && loc.sequence <= 6) {
+            const em = snap.emzone[loc.sequence - 5]
+            if (em && em.controller === loc.controller) return em.code
+          }
+        }
+        if (loc.location === 0x08) {
+          const inst = p?.szone?.[loc.sequence]
+          if (inst) return inst.code
+        }
+      }
+      return 0
+    }
+    type LocWithCode = { code?: number; controller?: number; location?: number; sequence?: number } | null
+    for (const ev of allEvents) {
+      if (ev.type === 'attack' || ev.type === 'battle') {
+        const c = ev.data.card as LocWithCode
+        const t = ev.data.target as LocWithCode
+        if (c && !c.code) c.code = findCode(c)
+        if (t && !t.code) t.code = findCode(t)
+      }
+    }
+    this.lastSnapshot = snapshot
     return {
       status, step: this.step, messages: allMessages, events: allEvents, hintsRaw: allHints,
       promptMessage, snapshot, diagnostics, meta: this.meta, retried: this.lastRetried,

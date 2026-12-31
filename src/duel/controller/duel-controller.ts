@@ -16,6 +16,7 @@ import type { DecisionPayload, EngineInitInfo, EngineProgress } from '../worker/
 import type { DuelInitConfig, Diagnostic } from '../engine/host'
 import { REPLAY_VERSION, deserializeResponse, serializeResponse, type RecordedResponse, type ReplayLog } from './replay'
 import { PHASE_NAMES } from '../../cards/constants'
+import { ingestRecordingEvents } from '../../recordings/recorder'
 
 const PROMPT_LABELS: Record<string, string> = {
   idle: '主要阶段行动', battle: '战斗阶段行动', chain: '连锁响应', effectYn: '是否发动效果', yesNo: '是 / 否选择',
@@ -212,7 +213,7 @@ export class DuelController {
         decision = await this.client.respond(deserializeResponse(rec.response))
       }
       // 校验到达目标提示
-      const finalPrompt = decision.promptMessage ? buildPrompt(decision.promptMessage, decision.step, (d) => this.db.describeNumber(d, 'zh-CN')) : null
+      const finalPrompt = decision.promptMessage ? buildPrompt(decision.promptMessage, decision.step, (d, ctx) => this.db.describeNumber(d, 'zh-CN', ctx)) : null
       if (!finalPrompt || finalPrompt.kind !== target.promptKind || finalPrompt.player !== target.player) {
         throw new Error(`重放不一致：期望 ${target.promptKind}（玩家 ${target.player + 1}），实际 ${finalPrompt?.kind ?? '无提示'}（玩家 ${(finalPrompt?.player ?? -1) + 1}）`)
       }
@@ -364,8 +365,9 @@ export class DuelController {
   private resolvePrompt(decision: DecisionPayload): { prompt: DuelPrompt | null; hint: string } {
     const hints = decision.hintsRaw.map((h) => this.db.describeNumber(BigInt(h), 'zh-CN')).filter(Boolean)
     const hint = hints.length ? hints[hints.length - 1] : ''
+    const describe = (d: bigint, ctx?: { cardCode?: number; location?: number; number?: number }) => this.db.describeNumber(d, 'zh-CN', ctx)
     if (!decision.promptMessage) return { prompt: null, hint }
-    const prompt = buildPrompt(decision.promptMessage, decision.step, (d) => this.db.describeNumber(d, 'zh-CN'))
+    const prompt = buildPrompt(decision.promptMessage, decision.step, (d, ctx) => this.db.describeNumber(d, 'zh-CN', ctx))
     if (prompt && hint) prompt.hint = hint
     return { prompt, hint }
   }
@@ -380,6 +382,8 @@ export class DuelController {
     if (formatted.length) {
       this.appendLog(formatted.map((f) => ({ step: f.step, text: f.text, kind: 'log' as const })))
     }
+    // 若正在录制展开路线，把本次事件整理为路线节点（未录制时为空操作）
+    if (decision.events.length) ingestRecordingEvents(decision.events)
     if (decision.diagnostics?.length) store.pushDiagnostics(decision.diagnostics)
     const { prompt, hint } = this.resolvePrompt(decision)
     const ended = decision.status === OcgProcessResult.END

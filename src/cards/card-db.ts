@@ -16,6 +16,31 @@ export const EMPTY_STRINGS: StringsData = { system: {}, victory: {}, setname: {}
 
 export type Lang = 'zh-CN' | 'en-US'
 
+/** 系统字符串占位符替换上下文（如「是否在[%ls]发动[%ls]的诱发类效果？」） */
+export interface DescribeContext {
+  cardCode?: number
+  location?: number
+  number?: number
+  cardName?: string
+  locationName?: string
+}
+
+const LOCATION_NAMES_ZH: Record<number, string> = {
+  0x01: '卡组', 0x02: '手卡', 0x04: '怪兽区', 0x08: '魔法与陷阱区域', 0x10: '墓地', 0x20: '除外区', 0x40: '额外卡组', 0x100: '场地魔法区域',
+}
+const LOCATION_NAMES_EN: Record<number, string> = {
+  0x01: 'Deck', 0x02: 'Hand', 0x04: 'Monster Zone', 0x08: 'Spell & Trap Zone', 0x10: 'GY', 0x20: 'Banished', 0x40: 'Extra Deck', 0x100: 'Field Zone',
+}
+
+/** 用参数依次替换 [%ls] / %d 占位符（不足时替换为空，确保界面不出现原始占位符） */
+function fillPlaceholders(text: string, lsArgs: string[], numArgs: (number | string)[]): string {
+  let i = 0, j = 0
+  return text
+    .replace(/\[%ls\]/g, () => (i < lsArgs.length ? lsArgs[i++] : ''))
+    .replace(/%d/g, () => (j < numArgs.length ? String(numArgs[j++]) : ''))
+    .replace(/%ls/g, () => '')
+}
+
 export interface CardDatabaseInput {
   cards: EngineCard[]
   i18nZh: ArrayBuffer | null
@@ -181,8 +206,8 @@ export class CardDatabase {
     return en[index] || zh[index] || ''
   }
 
-  /** 解析引擎消息中的 description（64 位）：高位为卡牌专属文本编号，否则为系统字符串编号 */
-  describeNumber(description: bigint, lang: Lang = 'zh-CN'): string {
+  /** 解析引擎消息中的 description（64 位）：高位为卡牌专属文本编号，否则为系统字符串编号（含 [%ls] / %d 占位符替换） */
+  describeNumber(description: bigint, lang: Lang = 'zh-CN', ctx?: DescribeContext): string {
     if (description === 0n) return ''
     const cardCode = Number(description >> 20n)
     const index = Number(description & 0xfffffn)
@@ -200,9 +225,22 @@ export class CardDatabase {
       return t2?.strings?.[index] ?? ''
     }
     const s1 = (primary === 'zh-CN' ? this.stringsZh : this.stringsEn).system?.[String(index)]
-    if (s1) return s1
-    const s2 = (secondary === 'zh-CN' ? this.stringsZh : this.stringsEn).system?.[String(index)]
-    return s2 ?? ''
+    const raw = s1 || (secondary === 'zh-CN' ? this.stringsZh : this.stringsEn).system?.[String(index)] || ''
+    if (!raw) return ''
+    if (!raw.includes('[%ls]') && !raw.includes('%d')) return raw
+    const effLang: Lang = s1 ? primary : secondary
+    const cardName = ctx?.cardName ?? (ctx?.cardCode ? this.name(ctx.cardCode, effLang) : '')
+    const locMap = effLang === 'zh-CN' ? LOCATION_NAMES_ZH : LOCATION_NAMES_EN
+    const locationName = ctx?.locationName ?? (ctx?.location !== undefined ? (locMap[ctx.location] ?? '') : '')
+    const quoted = cardName ? `「${cardName}」` : ''
+    const num = ctx?.number ?? ''
+    if (index === 200 || index === 221) return fillPlaceholders(raw, [locationName, quoted], [num])
+    if (index === 95 || index === 96 || index === 97 || index === 218 || index === 219 || index === 220) return fillPlaceholders(raw, [quoted], [num])
+    if (index === 217) return fillPlaceholders(raw, [quoted], [num])
+    if (index === 204) return fillPlaceholders(raw, [cardName], [num])
+    if (index === 225) return fillPlaceholders(raw, [quoted], [num])
+    // 兜底：依次填入 位置、卡名，清除剩余占位符，避免界面出现原始 [%ls] / %d
+    return fillPlaceholders(raw, [locationName, quoted], [num])
   }
 
   victoryText(reason: number, lang: Lang = 'zh-CN'): string {

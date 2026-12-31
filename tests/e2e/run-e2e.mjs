@@ -1567,6 +1567,198 @@ async function scenarioJ(browser) {
   await ctx.close()
 }
 
+// ============================ 场景 K：录制展开路线 → 首页查看/导出路线图与记录文件/删除/导入 ============================
+async function scenarioK(browser) {
+  console.log('\n[场景 K] 决斗中录制展开路线：菜单开始/结束录制、顶部 REC 标记、首页查看路线图图片、导出 PNG 与记录文件、删除与导入')
+  const fs = await import('node:fs')
+  const exportPath = '/tmp/e2e-route-export.ygroute.json'
+  const { ctx, page } = await newPage(browser, { width: 390, height: 844 })
+  await page.goto(baseUrl + '/#/practice', { waitUntil: 'domcontentloaded' })
+  await step('配置练习（岩石巨兵/强欲之壶/愚蠢的埋葬/成长的鳞茎），打开对局菜单点击「开始录制展开路线」→ 顶部出现 REC 标记', async () => {
+    await page.locator('.card-box .btn', { hasText: '选择卡牌' }).first().waitFor({ timeout: 12000 })
+    await page.waitForTimeout(500)
+    await page.locator('select.select').nth(0).selectOption({ label: '示例卡组 · 融合/同调/超量/连接（主 40 / 额外 6）' })
+    const handRow = page.locator('.row.between', { hasText: '初始手牌张数' })
+    await handRow.locator('.stepper button').first().click()
+    await page.waitForTimeout(100)
+    await addCustomCards(page, [13039848, 55144522, 81439173, 67441435])
+    await page.locator('.page-footer .btn.primary').click()
+    await page.locator('.duel-page').waitFor({ timeout: 40000 })
+    await page.locator('.duel-hand-card').first().waitFor({ timeout: 15000 })
+    await waitIdlePrompt(page)
+    assert((await page.locator('[data-testid="rec-indicator"]').count()) === 0, '未录制时不应显示 REC 标记')
+    await page.locator('.duel-top button[aria-label="菜单"]').click()
+    await page.locator('.sheet-head h3', { hasText: '对局菜单' }).waitFor({ timeout: 4000 })
+    const startBtn = page.locator('[data-testid="record-toggle-btn"]', { hasText: '开始录制展开路线' })
+    await startBtn.waitFor({ timeout: 3000 })
+    await page.waitForTimeout(200)
+    await shot(page, '31a-duel-menu-record-390x844')
+    await startBtn.click()
+    await page.waitForTimeout(300)
+    const rec = page.locator('[data-testid="rec-indicator"]')
+    await rec.waitFor({ timeout: 4000 })
+    assert((await rec.innerText()).includes('REC'), `录制指示标应显示 REC：${await rec.innerText()}`)
+    // 位于顶部回合状态显示的左侧
+    const pos = await page.evaluate(() => {
+      const r = (sel) => { const el = document.querySelector(sel); if (!el) return null; const b = el.getBoundingClientRect(); return { x: b.x, right: b.right, y: b.y } }
+      return { rec: r('[data-testid="rec-indicator"]'), chip: r('.duel-top .turn-chip') }
+    })
+    assert(pos.rec && pos.chip && pos.rec.right <= pos.chip.x + 2 && Math.abs(pos.rec.y - pos.chip.y) < 20, `REC 应显示在回合状态左侧：${JSON.stringify(pos)}`)
+    await page.waitForTimeout(200)
+    await shot(page, '31-recording-390x844')
+  })
+  await step('录制中执行操作：通常召唤岩石巨兵、发动强欲之壶抽卡、发动愚蠢的埋葬送墓；再次打开菜单结束并保存录制', async () => {
+    // 通常召唤 岩石巨兵
+    await page.locator('.duel-hand-card .gcard', { hasText: '岩石巨兵' }).first().click()
+    await clickAction(page, '通常召唤 岩石巨兵')
+    await page.locator('.duel-cell.highlight').first().waitFor({ timeout: 5000 })
+    await page.locator('.duel-cell.highlight').first().click()
+    await page.locator('.duel-cell .gcard', { hasText: '岩石巨兵' }).first().waitFor({ timeout: 6000 })
+    await waitIdlePrompt(page)
+    // 发动强欲之壶抽 2 张
+    await page.locator('.duel-hand-card .gcard', { hasText: '强欲之壶' }).first().click()
+    await clickActionAndPlace(page, '发动 强欲之壶')
+    await passOptionalChains(page)
+    await waitIdlePrompt(page)
+    // 发动愚蠢的埋葬，把卡组第一只可选怪兽送去墓地
+    await page.locator('.duel-hand-card .gcard', { hasText: '愚蠢的埋葬' }).first().click()
+    await clickActionAndPlace(page, '发动 愚蠢的埋葬')
+    await passOptionalChains(page)
+    const pick = page.locator('.pick-panel .pick-item').first()
+    await pick.waitFor({ timeout: 6000 })
+    await pick.click()
+    await passOptionalChains(page)
+    await waitIdlePrompt(page)
+    // 菜单结束录制
+    await page.locator('.duel-top button[aria-label="菜单"]').click()
+    const stopBtn = page.locator('[data-testid="record-toggle-btn"]', { hasText: '结束录制并保存展开路线' })
+    await stopBtn.waitFor({ timeout: 3000 })
+    assert((await stopBtn.innerText()).includes('已记录'), `结束按钮应显示已记录步数：${await stopBtn.innerText()}`)
+    await stopBtn.click()
+    await page.locator('.toast', { hasText: '已保存展开路线' }).waitFor({ timeout: 5000 })
+    await page.waitForFunction(() => !document.querySelector('[data-testid="rec-indicator"]'), null, { timeout: 4000 })
+  })
+  await step('首页「录制与展开路线」：查看路线图图片（卡图/卡名/箭头/类别徽标）、导出 PNG 与记录文件并校验内容', async () => {
+    await page.goto(baseUrl + '/#/', { waitUntil: 'domcontentloaded' })
+    const row = page.locator('[data-testid="route-row"]').first()
+    await row.waitFor({ timeout: 8000 })
+    const listText = await page.locator('[data-testid="route-list"]').innerText()
+    assert(listText.includes('步'), `录制列表应显示步数：${listText.replace(/\n+/g, ' | ').slice(0, 200)}`)
+    await page.waitForFunction(() => !document.querySelector('.toast'), null, { timeout: 6000 }).catch(() => {})
+    await page.waitForTimeout(200)
+    await shot(page, '32-home-routes-390x844')
+    // 打开路线图查看器
+    await row.locator('[data-testid="route-view-btn"]').click()
+    await page.locator('.sheet-head h3', { hasText: '展开路线图' }).waitFor({ timeout: 4000 })
+    const img = page.locator('[data-testid="route-image"]')
+    await img.waitFor({ timeout: 15000 })
+    await page.waitForFunction(() => { const el = document.querySelector('[data-testid="route-image"]'); return el && el.complete && el.naturalWidth > 0 }, null, { timeout: 15000 })
+    const imgInfo = await img.evaluate((el) => ({ w: el.naturalWidth, h: el.naturalHeight }))
+    assert(imgInfo.w >= 1400 && imgInfo.h >= 500, `路线图 PNG 尺寸应适合阅读（宽约 1520）：${JSON.stringify(imgInfo)}`)
+    await page.waitForTimeout(300)
+    await shot(page, '33-route-viewer-390x844')
+    await page.locator('.sheet-head button[aria-label="关闭"]').click()
+    await page.waitForTimeout(300)
+    // 从首页导出路線图 PNG
+    const [dlImg] = await Promise.all([
+      page.waitForEvent('download', { timeout: 15000 }),
+      row.locator('[data-testid="route-image-btn"]').click(),
+    ])
+    assert(dlImg.suggestedFilename().endsWith('.png'), `导出图片文件名应以 .png 结尾：${dlImg.suggestedFilename()}`)
+    const imgPath = await dlImg.path()
+    assert(imgPath && fs.statSync(imgPath).size > 15000, `导出的路线图 PNG 应有实际内容：${imgPath}`)
+    // 导出记录文件
+    const [dlFile] = await Promise.all([
+      page.waitForEvent('download', { timeout: 15000 }),
+      row.locator('[data-testid="route-file-btn"]').click(),
+    ])
+    assert(dlFile.suggestedFilename().endsWith('.ygroute.json'), `导出记录文件后缀应为 .ygroute.json：${dlFile.suggestedFilename()}`)
+    await dlFile.saveAs(exportPath)
+    const exported = JSON.parse(fs.readFileSync(exportPath, 'utf-8'))
+    assert(exported.format === 'cts-route' && exported.version === 1 && exported.recording, '导出文件应为 cts-route v1 格式')
+    const kinds = exported.recording.nodes.map((n) => n.kind)
+    assert(exported.recording.nodes.length >= 5, `录制节点应 ≥5 步：${exported.recording.nodes.length}`)
+    for (const k of ['summon', 'activate', 'draw', 'toGrave']) assert(kinds.includes(k), `路线节点应包含 ${k}：${JSON.stringify(kinds)}`)
+    const actNode = exported.recording.nodes.find((n) => n.kind === 'activate' && n.cards?.[0]?.code === 55144522)
+    assert(actNode && actNode.title === '发动魔法', `强欲之壶应为发动魔法节点：${JSON.stringify(actNode)}`)
+    return `路线图 ${imgInfo.w}×${imgInfo.h}；记录 ${exported.recording.nodes.length} 步（${[...new Set(kinds)].join('/')}）`
+  })
+  await step('删除录制 → 导入刚才导出的记录文件 → 重新出现在列表并可再次查看路线图', async () => {
+    await page.locator('[data-testid="route-delete-btn"]').first().click()
+    await page.locator('[data-testid="confirm-btn"]').click()
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid="route-row"]').length === 0, null, { timeout: 5000 })
+    const importInput = page.locator('[data-testid="route-import-input"]')
+    await importInput.setInputFiles(exportPath)
+    const row = page.locator('[data-testid="route-row"]').first()
+    await row.waitFor({ timeout: 6000 })
+    const text = await row.innerText()
+    assert(text.includes('导入'), `导入后的记录应标记「导入」：${text.replace(/\n+/g, ' | ')}`)
+    assert(/\d+ 步/.test(text), `导入后的记录应显示步数：${text.replace(/\n+/g, ' | ')}`)
+    await page.waitForFunction(() => !document.querySelector('.toast'), null, { timeout: 7000 }).catch(() => {})
+    await page.waitForTimeout(200)
+    await shot(page, '34-route-imported-390x844')
+    await row.locator('[data-testid="route-view-btn"]').click()
+    const img = page.locator('[data-testid="route-image"]')
+    await img.waitFor({ timeout: 15000 })
+    await page.waitForFunction(() => { const el = document.querySelector('[data-testid="route-image"]'); return el && el.complete && el.naturalWidth >= 1400 }, null, { timeout: 15000 })
+    await page.locator('.sheet-head button[aria-label="关闭"]').click()
+    assert(page.__errors.length === 0, `脚本错误：${page.__errors.join(' | ')}`)
+  })
+  await ctx.close()
+}
+
+// ============================ 场景 L：诱发类效果确认框完整显示已替换占位符的提示文案 ============================
+async function scenarioL(browser) {
+  console.log('\n[场景 L] 手札抹杀丢弃混沌之魔王-骸骨恶魔：诱发效果确认框显示完整中文句子（无 [%ls] 占位符、不截断）')
+  const { ctx, page } = await newPage(browser, { width: 390, height: 844 })
+  await page.goto(baseUrl + '/#/decks', { waitUntil: 'domcontentloaded' })
+  await step('导入含仪式魔法的手札抹杀卡组并进入练习（起手：混沌之魔王-骸骨恶魔 + 手札抹杀）', async () => {
+    await page.locator('[data-testid="import-ydk-btn"]').waitFor({ timeout: 12000 })
+    await page.waitForTimeout(400)
+    await page.locator('[data-testid="import-ydk-btn"]').click()
+    const main = Array.from({ length: 5 }, () => [72892473, 33599853, 70405001, 13039848, 89631139, 43096270, 69140098, 69247929]).flat()
+    const lines = ['#created by e2e', '#main', ...main, '#extra', '!side']
+    await page.locator('[data-testid="import-textarea"]').fill(lines.join('\n'))
+    await page.waitForTimeout(300)
+    await page.locator('[data-testid="import-confirm-btn"]').click()
+    await page.locator('[data-testid="tab-search"]').waitFor({ timeout: 8000 })
+    await page.waitForTimeout(500)
+    await page.locator('[data-testid="menu-btn"]').click()
+    await page.locator('[data-testid="menu-to-practice"]').click()
+    await page.locator('.card-box .btn', { hasText: '选择卡牌' }).first().waitFor({ timeout: 12000 })
+    await page.waitForTimeout(500)
+    const handRow = page.locator('.row.between', { hasText: '初始手牌张数' })
+    for (let i = 0; i < 3; i++) { await handRow.locator('.stepper button').first().click(); await page.waitForTimeout(80) }
+    await addCustomCards(page, [24088928, 72892473])
+    await page.locator('.page-footer .btn.primary').click()
+    await page.locator('.duel-page').waitFor({ timeout: 40000 })
+    await page.locator('.duel-hand-card').first().waitFor({ timeout: 15000 })
+    await waitIdlePrompt(page)
+    await passOptionalChains(page)
+    await waitIdlePrompt(page)
+  })
+  await step('发动「手札抹杀」→ effectYn 浮层显示「我方：是否在墓地发动「混沌之魔王-骸骨恶魔」的诱发类效果？」，选择不发动后回到主要阶段', async () => {
+    await page.locator('.duel-hand-card .gcard', { hasText: '手札抹杀' }).first().click()
+    await clickActionAndPlace(page, '发动 手札抹杀')
+    const panel = page.locator('[data-testid="effectyn-panel"]')
+    await panel.waitFor({ timeout: 8000 })
+    const text = (await panel.innerText()).replace(/\s+/g, ' ').trim()
+    assert(text.includes('我方：是否在墓地发动「混沌之魔王-骸骨恶魔」的诱发类效果？'), `提示应为完整中文句子：${text}`)
+    assert(!text.includes('%ls') && !text.includes('[%'), `不应残留占位符：${text}`)
+    assert(!text.includes('...') && !text.includes('…'), `提示不应被截断：${text}`)
+    const fit = await panel.locator('.float-prompt-text').evaluate((el) => ({ sw: el.scrollWidth, cw: el.clientWidth, sh: el.scrollHeight, ch: el.clientHeight }))
+    assert(fit.sw <= fit.cw + 2 && fit.sh <= fit.ch + 2, `提示文本应完整可见不被裁切：${JSON.stringify(fit)}`)
+    await page.waitForTimeout(250)
+    await shot(page, '35-effectyn-fulltext-390x844')
+    await panel.locator('.btn', { hasText: '不发动' }).click()
+    await passOptionalChains(page)
+    await waitIdlePrompt(page)
+    assert(page.__errors.length === 0, `脚本错误：${page.__errors.join(' | ')}`)
+    return text.slice(0, 80)
+  })
+  await ctx.close()
+}
+
 // ============================ 主入口 ============================
 let preview = null
 let browser = null
@@ -1578,7 +1770,7 @@ try {
   browser = await chromium.launch({ executablePath: exe, args: ['--no-sandbox', '--disable-dev-shm-usage', '--autoplay-policy=no-user-gesture-required'] })
   console.log('测试地址：', baseUrl)
   const only = process.env.E2E_ONLY ? process.env.E2E_ONLY.toUpperCase().split(',') : null
-  for (const sc of [scenarioA, scenarioB, scenarioC, scenarioD, scenarioE, scenarioF, scenarioG, scenarioH, scenarioI, scenarioJ]) {
+  for (const sc of [scenarioA, scenarioB, scenarioC, scenarioD, scenarioE, scenarioF, scenarioG, scenarioH, scenarioI, scenarioJ, scenarioK, scenarioL]) {
     if (only && !only.includes(sc.name.slice(-1).toUpperCase())) continue
     try {
       await sc(browser)

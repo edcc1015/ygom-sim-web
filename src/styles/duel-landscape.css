@@ -183,3 +183,12 @@
 /* 左侧详情面板：当前可发动的效果在描述框内以黄铜色高亮 */
 /* 可发动效果：直接在完整效果文本中把对应段落文字变为黄铜高亮色（无独立黄框） */
 .ddp-effect-active { background: transparent; color: var(--accent-hi); font-weight: 700; }
+
+/* 横屏 / 手机横屏：录制指示标保持紧凑 */
+@media (orientation: landscape) and (max-height: 540px) {
+  .rec-indicator { padding: 1px 4px; font-size: 9px; gap: 3px; border-radius: 4px; }
+  .rec-indicator .rec-dot { width: 6px; height: 6px; }
+}
+@media (orientation: landscape) and (min-width: 640px) {
+  .home-right .route-row { /* 右栏中的录制卡片 */ }
+}

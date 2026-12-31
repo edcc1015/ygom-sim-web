@@ -200,3 +200,8 @@
   .page-editor .editor-pane-deck .page-body { padding-top: 10px; }
   .page-editor .editor-pane-search .search-bar { padding-top: 6px; padding-bottom: 6px; }
 }
+
+/* 录制与展开路线：宽屏下按钮行保持一行 */
+@media (orientation: landscape) and (min-width: 1000px) {
+  .page-home .route-row-actions { flex-wrap: nowrap; }
+}

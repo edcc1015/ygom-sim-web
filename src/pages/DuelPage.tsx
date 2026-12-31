@@ -1,4 +1,5 @@
 import { Icon } from '../components/Icon'
+import { useRecordingStore } from '../recordings/recorder'
 import { useMediaQuery, LANDSCAPE_QUERY } from '../hooks/useMediaQuery'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { cardMatchesOpcode, OcgLocation } from 'ocgcore-wasm'
@@ -43,7 +44,10 @@ interface DetailState {
 
 export function DuelPage() {
   const db = useAppStore((s) => s.db)!
+  const dataVersion = useAppStore((s) => s.version?.dataVersion)
   const appSettings = useAppStore((s) => s.settings)
+  const recActive = useRecordingStore((s) => s.active)
+  const recNodeCount = useRecordingStore((s) => s.nodeCount)
   const status = useDuelStore((s) => s.status)
   const config = useDuelStore((s) => s.config)
   const snapshot = useDuelStore((s) => s.snapshot)
@@ -185,6 +189,20 @@ export function DuelPage() {
     }
     if (status === 'running' && !winner) autoSavedRef.current = false
   }, [status, winner, appSettings.autoSaveRecord, saveRecord])
+
+  // 决斗结束时若仍在录制展开路线，自动结束并保存
+  useEffect(() => {
+    if (status === 'ended' && useRecordingStore.getState().active) {
+      void useRecordingStore.getState().stopRecording().then((rec) => {
+        if (rec) toast(`已自动保存展开路线（${rec.nodes.length} 步），可在首页查看`)
+      })
+    }
+  }, [status])
+
+  // 离开决斗页时若仍在录制，自动结束并保存
+  useEffect(() => () => {
+    if (useRecordingStore.getState().active) void useRecordingStore.getState().stopRecording()
+  }, [])
 
   // ---------------- 高亮与选择状态计算 ----------------
   const chainMap = useMemo(() => {
@@ -674,8 +692,12 @@ export function DuelPage() {
         const names = prompt.selects.map((c) => `「${db.name(c.code)}」`).join('、')
         return { main: prompt.forced ? `${who}：必须选择要发动的效果` : `${who}：是否连锁发动效果？`, hint: hint || (prompt.speCount === 0x7f ? '请选择要发动效果的卡牌' : `可发动：${names}`) }
       }
-      case 'effectYn':
-        return { main: `${who}：「${db.name(prompt.card.code)}」${prompt.description ? `— ${prompt.description}` : ''}`, hint: '是否发动？' }
+      case 'effectYn': {
+        const desc = prompt.description
+        // 系统提示（如「是否在墓地发动「X」的诱发类效果？」）已包含卡名与场所，直接作为主句显示
+        const isSentence = /^是否/.test(desc)
+        return { main: isSentence ? `${who}：${desc}` : `${who}：「${db.name(prompt.card.code)}」${desc ? ` — ${desc}` : ''}`, hint: '是否发动？' }
+      }
       case 'yesNo':
         return { main: `${who}：${prompt.description || '请确认'}`, hint }
       case 'option':
@@ -723,8 +745,14 @@ export function DuelPage() {
         return null
       case 'effectYn':
         return (
-          <div className="pick-panel">
-            <div style={{ padding: '10px 12px' }} className="btn-row">
+          <div className="pick-panel" data-testid="effectyn-panel">
+            {promptText && (
+              <div className="float-prompt-text">
+                <div><b>{promptText.main}</b></div>
+                {promptText.hint ? <div className="hint">{promptText.hint}</div> : null}
+              </div>
+            )}
+            <div style={{ padding: '8px 12px 10px' }} className="btn-row">
               <button className="btn primary grow" onClick={() => submit(Response.effectYn(true))} disabled={busy}>发动效果</button>
               <button className="btn grow" onClick={() => submit(Response.effectYn(false))} disabled={busy}>不发动</button>
             </div>
@@ -732,8 +760,14 @@ export function DuelPage() {
         )
       case 'yesNo':
         return (
-          <div className="pick-panel">
-            <div style={{ padding: '10px 12px' }} className="btn-row">
+          <div className="pick-panel" data-testid="yesno-panel">
+            {promptText && (
+              <div className="float-prompt-text">
+                <div><b>{promptText.main}</b></div>
+                {promptText.hint ? <div className="hint">{promptText.hint}</div> : null}
+              </div>
+            )}
+            <div style={{ padding: '8px 12px 10px' }} className="btn-row">
               <button className="btn primary grow" onClick={() => submit(Response.yesNo(true))} disabled={busy}>是</button>
               <button className="btn grow" onClick={() => submit(Response.yesNo(false))} disabled={busy}>否</button>
             </div>
@@ -1174,6 +1208,11 @@ export function DuelPage() {
           className="btn icon" aria-label="回退上一步" title={canRewindPrev ? '回退上一步（销毁并重建引擎后重放到上一个操作点）' : '没有可回退的上一步'}
           disabled={!canRewindPrev} onClick={() => { void rewindPrevStep() }} data-testid="rewind-prev-btn"
         ><Icon name="rewind" size={18} /></button>
+        {recActive && (
+          <span className="rec-indicator" data-testid="rec-indicator" title={`正在录制展开路线（已记录 ${recNodeCount} 步）；可在左上角菜单中结束`}>
+            <i className="rec-dot" aria-hidden="true" />REC
+          </span>
+        )}
         <div className={`turn-chip ${turnPlayer === topSeat ? 'opp' : ''}`}>
           <span className="dot" />
           <span>第 {snapshot.turn} 回合 · {turnPlayer === mySeat ? '我方' : '对方'}</span>
@@ -1482,8 +1521,35 @@ export function DuelPage() {
             </div>
           )}
           <div className="divider" />
+          {recActive ? (
+            <button
+              className="btn primary" data-testid="record-toggle-btn" disabled={busy}
+              onClick={async () => {
+                setMenuOpen(false)
+                const rec = await useRecordingStore.getState().stopRecording()
+                if (rec) toast(`已保存展开路线（${rec.nodes.length} 步），可在首页查看`)
+                else toast('本次录制没有记录到操作，已取消录制')
+              }}
+            >结束录制并保存展开路线（已记录 {recNodeCount} 步）</button>
+          ) : (
+            <button
+              className="btn" data-testid="record-toggle-btn"
+              onClick={() => {
+                setMenuOpen(false)
+                useRecordingStore.getState().startRecording(db, {
+                  deckName0: config.deckName0 ?? config.deck0.name,
+                  deckName1: config.deckName1 ?? config.deck1.name,
+                  dataVersion,
+                  startTurn: snapshot.turn,
+                  playerLabel: (p) => (p === mySeat ? '我方' : '对方'),
+                  hideDrawOf: revealOppHand ? null : topSeat,
+                })
+                toast('开始录制展开路线：接下来的操作会记录到展开路线，可在菜单中随时结束')
+              }}
+            >开始录制展开路线</button>
+          )}
           <button className="btn danger" onClick={async () => { setMenuOpen(false); await getDuelController().abort(); }}>快速结束本局</button>
-          <button className="btn ghost" onClick={async () => { setMenuOpen(false); await getDuelController().dispose(); navigate('/') }}>结束并返回首页</button>
+          <button className="btn ghost" onClick={async () => { setMenuOpen(false); if (useRecordingStore.getState().active) { await useRecordingStore.getState().stopRecording() } await getDuelController().dispose(); navigate('/') }}>结束并返回首页</button>
         </div>
       </Sheet>
     </div>

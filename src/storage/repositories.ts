@@ -4,6 +4,7 @@
 import type { Deck } from '../decks/types'
 import { idbClear, idbDelete, idbGet, idbGetAll, idbPut } from './idb'
 import type { PracticeRecord } from './types'
+import type { RouteRecording } from '../recordings/types'
 
 /** 设置键名常量（settings 存储以 key 为主键，value 为任意可结构化克隆的值） */
 export const SETTING_KEYS = {
@@ -124,6 +125,31 @@ export class SettingsRepository {
   }
 }
 
+export class RecordingRepository {
+  /** 全部展开路线录制，按 createdAt 降序（最新的在最前） */
+  async list(): Promise<RouteRecording[]> {
+    const list = await idbGetAll<RouteRecording>('recordings')
+    return list.sort((a, b) => b.createdAt - a.createdAt)
+  }
+
+  async get(id: string): Promise<RouteRecording | undefined> {
+    return idbGet<RouteRecording>('recordings', id)
+  }
+
+  async save(rec: RouteRecording): Promise<RouteRecording> {
+    await idbPut('recordings', rec)
+    return rec
+  }
+
+  async remove(id: string): Promise<void> {
+    await idbDelete('recordings', id)
+  }
+
+  async clear(): Promise<void> {
+    await idbClear('recordings')
+  }
+}
+
 export class MetaRepository {
   async getMeta<T>(key: string, fallback: T): Promise<T> {
     const entry = await readSettingEntry('meta', key)
@@ -141,9 +167,11 @@ export const deckRepo = new DeckRepository()
 export const recordRepo = new RecordRepository()
 export const settingsRepo = new SettingsRepository()
 export const metaRepo = new MetaRepository()
+export const recordingRepo = new RecordingRepository()
 
 /** 单例别名（与类名对应的长命名，便于其他模块按习惯引用） */
 export const deckRepository = deckRepo
 export const recordRepository = recordRepo
 export const settingsRepository = settingsRepo
 export const metaRepository = metaRepo
+export const recordingRepository = recordingRepo
