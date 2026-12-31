@@ -24,6 +24,7 @@ import { recordRepo } from '../storage'
 import type { PracticeRecord } from '../storage'
 import { formatEvents } from '../duel/log/format'
 import type { TimingMode } from '../duel/controller/practice-config'
+import { sumAmountLabel, sumStats, sumPickLimit, isSumSelectionValid } from '../duel/protocol/sum'
 
 const ONFIELD = 0x04 | 0x08 | 0x100
 
@@ -387,7 +388,7 @@ export function DuelPage() {
       case 'sum': {
         const idx = prompt.selects.findIndex((r) => refMatches(r, inst))
         if (idx < 0) { openDetail(inst.code, inst); return }
-        toggleSel(idx, Math.max(prompt.max, 1))
+        toggleSel(idx, sumPickLimit(prompt))
         return
       }
       case 'unselectCard': {
@@ -693,8 +694,10 @@ export function DuelPage() {
         return { main: `${who}：请选择解放的卡牌`, hint: `需选择 ${prompt.min}${prompt.max !== prompt.min ? `~${prompt.max}` : ''} 张（已选 ${sel.length}）` }
       case 'counter':
         return { main: `${who}：请取除 ${prompt.count} 个指示物`, hint }
-      case 'sum':
-        return { main: `${who}：请选择卡牌使合计值满足条件`, hint: prompt.min || prompt.max ? `需选择 ${prompt.min}~${prompt.max} 张（已选 ${sel.length}）` : '' }
+      case 'sum': {
+        const range = prompt.min || prompt.max ? `需选择 ${prompt.min}~${prompt.max} 张` : ''
+        return { main: `${who}：请选择卡牌使合计等级达到 ${prompt.amount}`, hint: [range, `已选 ${sel.length} 张`].filter(Boolean).join(' · ') }
+      }
       case 'sortCard':
       case 'sortChain':
         return { main: `${who}：请排列卡牌顺序`, hint }
@@ -882,29 +885,45 @@ export function DuelPage() {
         )
       }
       case 'sum': {
+        const limit = sumPickLimit(prompt)
+        const mustAmounts = prompt.selectsMust.map((c) => c.amount)
+        const chosenAmounts = sel.map((i) => prompt.selects[i]?.amount ?? 0)
+        const stats = sumStats([...mustAmounts, ...chosenAmounts])
+        const hasAny = mustAmounts.length + chosenAmounts.length > 0
+        const totalText = !hasAny ? '0' : stats.sumMin === stats.sumMax ? `${stats.sumMin}` : `${stats.sumMin}~${stats.sumMax}`
+        const valid = isSumSelectionValid(prompt, sel)
         return (
-          <div className="pick-panel">
+          <div className="pick-panel" data-testid="sum-panel">
+            <div className="pick-head">
+              <span className="title grow">选择祭品 / 素材</span>
+              <span className="small muted" data-testid="sum-status">已选 {sel.length} 张 · 当前合计 {totalText} / 目标 {prompt.amount}</span>
+            </div>
             <div className="pick-list">
               {prompt.selectsMust.map((c, i) => (
                 <div key={`m-${i}`} className="pick-item on" style={{ opacity: 0.85 }} data-code={c.code}>
                   <div className="pick-thumb"><CardFace db={db} code={c.code} /></div>
-                  <span className="pname grow">{db.name(c.code)} <span className="tiny mute">（必须选择，数值 {c.amount}）</span></span>
+                  <span className="pname grow">{db.name(c.code)} <span className="tiny mute">（必须选择，{sumAmountLabel(c.amount)}）</span></span>
                   <span className="pcheck">✓</span>
                 </div>
               ))}
               {prompt.selects.map((c, i) => {
                 const on = selSet.has(i)
                 return (
-                  <button key={i} className={`pick-item ${on ? 'on' : ''}`} data-code={c.code} onClick={() => toggleSel(i, Math.max(prompt.max, 1))}>
+                  <button key={i} className={`pick-item ${on ? 'on' : ''}`} data-code={c.code} data-amount={c.amount} onClick={() => toggleSel(i, limit)}>
                     <div className="pick-thumb"><CardFace db={db} code={c.code} /></div>
-                    <span className="pname grow">{db.name(c.code)} <span className="tiny mute">数值 {c.amount}</span></span>
+                    <span className="pname grow">{db.name(c.code)} <span className="tiny mute">{sumAmountLabel(c.amount)}</span></span>
                     <span className="pcheck">{on ? '✓' : ''}</span>
                   </button>
                 )
               })}
             </div>
-            <div className="btn-row" style={{ padding: '8px 12px 4px' }}>
-              <button className="btn primary grow" disabled={busy || (prompt.selectMax === 0 && (sel.length < prompt.min || sel.length > prompt.max)) || sel.length === 0} onClick={() => submit(Response.sum(sel))}>确认选择（{sel.length}）</button>
+            <div className="btn-row" style={{ padding: '8px 12px 4px', alignItems: 'center' }}>
+              <span className="tiny muted grow" data-testid="sum-hint">
+                {prompt.selectMax === 1
+                  ? '可连续点选多张卡牌，合计等级达到或超过目标即可（不能多余到去掉其中最小一张仍达标）'
+                  : `需选择 ${prompt.min}~${prompt.max} 张且合计等级等于 ${prompt.amount}`}
+              </span>
+              <button className="btn primary" data-testid="sum-confirm-btn" disabled={busy || !valid} onClick={() => submit(Response.sum(sel))}>确认选择（{sel.length}）</button>
             </div>
           </div>
         )

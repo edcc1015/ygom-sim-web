@@ -1473,6 +1473,100 @@ async function scenarioI(browser) {
   }
 }
 
+// ============================ 场景 J：仪式召唤合计等级选择（SELECT_SUM）============================
+async function scenarioJ(browser) {
+  console.log('\n[场景 J] 光与暗的仪式：合计等级选择可多选、可逐张点选、栗球兽卫显示「等级 1（可作等级 8 的祭品）」而非 65544')
+  const { ctx, page } = await newPage(browser, { width: 390, height: 844 })
+  await page.goto(baseUrl + '/#/practice', { waitUntil: 'domcontentloaded' })
+  await step('配置：光与暗的仪式 + 黑色混沌之魔术师 + 栗球兽卫/栗子球/青眼白龙起手，开始决斗并发动仪式', async () => {
+    await page.locator('.card-box .btn', { hasText: '选择卡牌' }).first().waitFor({ timeout: 12000 })
+    await page.waitForTimeout(500)
+    await page.locator('select.select').nth(0).selectOption({ label: '示例卡组 · 融合/同调/超量/连接（主 40 / 额外 6）' })
+    await addCustomCards(page, [33599853, 44001993, 97462632, 40640057, 89631139])
+    await page.locator('.page-footer .btn.primary').click()
+    await page.locator('.duel-page').waitFor({ timeout: 40000 })
+    await page.locator('.duel-hand-card').first().waitFor({ timeout: 15000 })
+    await page.waitForTimeout(500)
+    await passOptionalChains(page) // 栗球兽卫的手牌速攻效果时点（不发动）
+    await waitIdlePrompt(page)
+    await page.locator('.duel-hand-card .gcard', { hasText: '光与暗的仪式' }).first().click()
+    await clickActionAndPlace(page, '发动 光与暗的仪式')
+    await passOptionalChains(page)
+    const ritualMonster = await waitPickItem(page, '黑色混沌之魔术师', 6000)
+    await ritualMonster.click()
+    await page.locator('[data-testid="sum-panel"]').waitFor({ timeout: 6000 })
+  })
+  await step('合计选择面板：栗球兽卫显示「等级 1（可作等级 8 的祭品）」而非 65544；可连续多选/取消，确认按钮随合法性启用', async () => {
+    const panel = page.locator('[data-testid="sum-panel"]')
+    const text = await panel.innerText()
+    assert(text.includes('栗球兽卫') && text.includes('等级 1（可作等级 8 的祭品）'), `栗球兽卫应显示可读的等级说明：${text.replace(/\n+/g, ' | ').slice(0, 260)}`)
+    assert(!text.includes('65544'), '不应显示引擎原始数值 65544')
+    const status = page.locator('[data-testid="sum-status"]')
+    const confirm = page.locator('[data-testid="sum-confirm-btn"]')
+    assert((await status.innerText()).includes('已选 0 张'), `初始应显示已选 0 张：${await status.innerText()}`)
+    assert(!(await confirm.isEnabled()), '未选择时确认按钮应禁用')
+    const item = (name) => panel.locator('.pick-item', { hasText: name }).first()
+    // 选中栗球兽卫（单独作为等级 8 的整只祭品即可满足）→ 已选 1 张、可确认
+    await item('栗球兽卫').click()
+    await page.waitForTimeout(200)
+    assert((await status.innerText()).includes('已选 1 张'), `选择栗球兽卫后应显示已选 1 张：${await status.innerText()}`)
+    assert(await confirm.isEnabled(), '栗球兽卫单独作为等级 8 祭品时确认按钮应可用')
+    // 继续点选栗子球 → 可多选（旧版本被限制为只能选 1 张）
+    await item('栗子球').click()
+    await page.waitForTimeout(200)
+    assert((await status.innerText()).includes('已选 2 张'), `应支持多选（已选 2 张）：${await status.innerText()}`)
+    assert(await confirm.isEnabled(), '栗球兽卫 + 栗子球合计满足时应可确认')
+    // 再点一次栗子球取消 → 回到已选 1 张
+    await item('栗子球').click()
+    await page.waitForTimeout(200)
+    assert((await status.innerText()).includes('已选 1 张'), `再次点选应取消该卡：${await status.innerText()}`)
+    await page.waitForTimeout(250)
+    await shot(page, '30-ritual-sum-select-390x844')
+  })
+  await step('确认合计选择 → 完成仪式召唤（黑色混沌之魔术师登场，祭品进入墓地）', async () => {
+    await page.locator('[data-testid="sum-confirm-btn"]').click()
+    const tried = new Set()
+    for (let i = 0; i < 24; i++) {
+      if (await page.locator('.duel-cell .gcard', { hasText: '黑色混沌之魔术师' }).count()) break
+      const popup = page.locator('[data-testid="chain-popup"]')
+      if (await popup.count()) {
+        const decline = popup.locator('[data-testid="chain-decline-btn"]')
+        if (await decline.count()) { await decline.first().click(); await page.waitForTimeout(380); continue }
+      }
+      const panel = page.locator('.pick-panel')
+      const posAtk = panel.locator('.pick-item', { hasText: '表侧攻击表示' })
+      if (await posAtk.count() && !tried.has('pos')) { tried.add('pos'); await posAtk.first().click(); await page.waitForTimeout(380); continue }
+      const confirmBtn = panel.locator('.btn.primary', { hasText: '确认选择' })
+      if (await confirmBtn.count() && await confirmBtn.first().isEnabled() && !tried.has('confirm')) { tried.add('confirm'); await confirmBtn.first().click(); await page.waitForTimeout(380); continue }
+      const hl = page.locator('.duel-cell.highlight').first()
+      if (await hl.count() && !tried.has('place')) { tried.add('place'); await hl.click(); await page.waitForTimeout(380); continue }
+      await page.waitForTimeout(300)
+    }
+    await page.locator('.duel-cell .gcard', { hasText: '黑色混沌之魔术师' }).first().waitFor({ timeout: 6000 })
+    // 仪式怪兽特殊召唤成功时的选发效果（是否发动检索魔法）：选择不发动
+    for (let i = 0; i < 8; i++) {
+      const popup = page.locator('[data-testid="chain-popup"]')
+      if (await popup.count()) {
+        const decline = popup.locator('[data-testid="chain-decline-btn"]')
+        if (await decline.count()) { await decline.first().click(); await page.waitForTimeout(400); continue }
+      }
+      const noBtn = page.locator('.duel-float-stack .pick-panel .btn', { hasText: '不发动' }).first()
+      if (await noBtn.count()) { await noBtn.click(); await page.waitForTimeout(450); continue }
+      break
+    }
+    await waitIdlePrompt(page)
+    const log = await openLogText(page)
+    assert(log.includes('黑色混沌之魔术师') && (log.includes('特殊召唤') || log.includes('仪式')), '日志应记录仪式怪兽特殊召唤')
+    const bar = await page.locator('.duel-bottom .duel-player-bar').innerText()
+    assert(/墓\s*2/.test(bar.replace(/\n+/g, ' ')), `作为祭品的栗球兽卫与仪式魔法应进入墓地（墓 2）：${bar.replace(/\n+/g, ' ')}`)
+    await page.waitForTimeout(300)
+    await shot(page, '30b-ritual-summon-done-390x844')
+    assert(page.__errors.length === 0, `脚本错误：${page.__errors.join(' | ')}`)
+    return '栗球兽卫作为整只等级 8 祭品完成仪式召唤'
+  })
+  await ctx.close()
+}
+
 // ============================ 主入口 ============================
 let preview = null
 let browser = null
@@ -1484,7 +1578,7 @@ try {
   browser = await chromium.launch({ executablePath: exe, args: ['--no-sandbox', '--disable-dev-shm-usage', '--autoplay-policy=no-user-gesture-required'] })
   console.log('测试地址：', baseUrl)
   const only = process.env.E2E_ONLY ? process.env.E2E_ONLY.toUpperCase().split(',') : null
-  for (const sc of [scenarioA, scenarioB, scenarioC, scenarioD, scenarioE, scenarioF, scenarioG, scenarioH, scenarioI]) {
+  for (const sc of [scenarioA, scenarioB, scenarioC, scenarioD, scenarioE, scenarioF, scenarioG, scenarioH, scenarioI, scenarioJ]) {
     if (only && !only.includes(sc.name.slice(-1).toUpperCase())) continue
     try {
       await sc(browser)
