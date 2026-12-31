@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { getNodeEnv } from '../helpers/node-env'
 import { RouteBuilder } from '../../src/recordings/route-builder'
 import { parseRouteFileText, serializeRouteFile, buildRouteFile, safeRecordingFileName } from '../../src/recordings/route-file'
+import { buildRouteGraph } from '../../src/recordings/route-graph'
 import { recordingRepo } from '../../src/storage'
 import type { DuelEvent } from '../../src/duel/state/types'
 import type { RouteRecording } from '../../src/recordings/types'
@@ -181,5 +182,116 @@ describe('录制存储（IndexedDB recordings 存储）', () => {
     expect((await recordingRepo.get('a'))?.name).toBe('A')
     await recordingRepo.remove('b')
     expect((await recordingRepo.list()).map((r) => r.id)).toEqual(['a'])
+  })
+})
+
+
+describe('route-graph：展开节点 → 树状路线图（卡牌节点 + 分类边）', () => {
+  const card = (code: number, name: string) => ({ code, name })
+  const node = (id: string, partial: Record<string, unknown>) => ({ id, title: '', text: '', turn: '第1回合', player: 0, ...partial }) as never
+
+  it('效果链：发动增援 → 检索羽翼侠（黄）；发动强欲之壶 → 抽 2 张（各自连到发动节点）；规则送墓不入图', () => {
+    const g = buildRouteGraph([
+      node('n1', { kind: 'activate', title: '发动魔法', cards: [card(32807846, '增援')] }),
+      node('n2', { kind: 'toHand', title: '加入手牌', cards: [card(21844576, '元素英雄 羽翼侠')] }),
+      node('n3', { kind: 'toGrave', title: '送去墓地', text: '「增援」从魔陷区送去墓地（规则）', cards: [card(32807846, '增援')] }),
+      node('n4', { kind: 'activate', title: '发动魔法', cards: [card(POT, '强欲之壶')] }),
+      node('n5', { kind: 'draw', title: '抽卡', cards: [card(GIANT, '岩石巨兵'), card(SCRAP_TUNER, '废品同调士')] }),
+    ])
+    expect(g.nodes.filter((n) => n.type === 'card').length).toBe(5)
+    const search = g.edges.find((e) => e.label === '检索')
+    expect(search?.tone).toBe('search')
+    expect(g.byId.get(search!.to)?.card?.name).toBe('元素英雄 羽翼侠')
+    // 规则送墓不产生边/节点
+    expect(g.edges.some((e) => e.label === '送墓')).toBe(false)
+    // 抽 2 张：两条黄色「抽卡」边，来自强欲之壶的发动节点
+    const draws = g.edges.filter((e) => e.label === '抽卡')
+    expect(draws.length).toBe(2)
+    expect(draws.every((e) => e.tone === 'search')).toBe(true)
+    const pot = g.nodes.find((n) => n.card?.code === POT)!
+    expect(draws.every((e) => e.from === pot.id)).toBe(true)
+    // 抽到的卡 → 通常召唤时连线为红色召唤边
+    const g2 = buildRouteGraph([
+      node('n1', { kind: 'draw', title: '抽卡', cards: [card(SCRAP_TUNER, '废品同调士')] }),
+      node('n2', { kind: 'summon', title: '通常召唤', cards: [card(SCRAP_TUNER, '废品同调士')] }),
+    ])
+    const sum = g2.edges.find((e) => e.label === '通常召唤')
+    expect(sum?.tone).toBe('summon')
+    expect(g2.byId.get(sum!.from)?.type).toBe('card')
+    expect(g2.byId.get(sum!.to)?.rootLabel).toBeUndefined()
+  })
+
+  it('同调召唤：两张素材分别以红色「同调召唤」边汇合到废品战士（多父节点），素材缺失时自动补卡牌节点', () => {
+    const g = buildRouteGraph([
+      node('n1', { kind: 'summon', title: '通常召唤', cards: [card(SCRAP_TUNER, '废品同调士')] }),
+      node('n2', { kind: 'summon', title: '通常召唤', cards: [card(2830619, '火焰毒蛇')] }),
+      node('n3', {
+        kind: 'synchro', title: '同调召唤', cards: [card(JUNK_WARRIOR, '废品战士')],
+        materials: [card(SCRAP_TUNER, '废品同调士'), card(2830619, '火焰毒蛇')],
+      }),
+    ])
+    const edges = g.edges.filter((e) => e.to === g.nodes.find((n) => n.card?.code === JUNK_WARRIOR)!.id)
+    expect(edges.length).toBe(2)
+    expect(edges.every((e) => e.label === '同调召唤' && e.tone === 'summon')).toBe(true)
+    const fromCodes = edges.map((e) => g.byId.get(e.from)?.card?.code).sort()
+    expect(fromCodes).toEqual([2830619, SCRAP_TUNER].sort())
+    expect(g.nodes.filter((n) => n.card?.code === SCRAP_TUNER).length).toBe(1)
+    // 素材没有更早记录时自动作为根卡牌节点
+    const g2 = buildRouteGraph([
+      node('n1', { kind: 'fusion', title: '融合召唤', cards: [card(45231177, '炎之剑士')], materials: [card(1, '素材甲'), card(2, '素材乙')] }),
+    ])
+    expect(g2.nodes.filter((n) => n.type === 'card').length).toBe(3)
+    expect(g2.edges.length).toBe(2)
+  })
+
+  it('墓地发动 / 特殊召唤 / 丢弃 / 除外 / 回手 / 攻击战斗伤害 / 表示形式 / 回合切换', () => {
+    const g = buildRouteGraph([
+      node('n1', { kind: 'activate', title: '发动魔法', cards: [card(81439173, '愚蠢的埋葬')] }),
+      node('n2', { kind: 'toGrave', title: '送去墓地', cards: [card(67441435, '成长的鳞茎')] }),
+      node('n3', { kind: 'activate', title: '发动效果', cards: [card(67441435, '成长的鳞茎')] }),
+      node('n4', { kind: 'special', title: '特殊召唤', cards: [card(67441435, '成长的鳞茎')] }),
+      node('n5', { kind: 'discard', title: '丢弃', cards: [card(SKULL, '混沌之魔王-骸骨恶魔')] }),
+      node('n6', { kind: 'banish', title: '除外', cards: [card(SKULL, '混沌之魔王-骸骨恶魔')] }),
+      node('n7', { kind: 'toHand', title: '返回手牌', cards: [card(2830619, '火焰毒蛇')] }),
+      node('n8', { kind: 'summon', title: '通常召唤', cards: [card(SCRAP_TUNER, '废品同调士')] }),
+      node('n9', { kind: 'attack', title: '攻击宣言', cards: [card(SCRAP_TUNER, '废品同调士')], targets: [card(2830619, '火焰毒蛇')] }),
+      node('n10', { kind: 'battle', title: '战斗结算', text: '「废品同调士」对「火焰毒蛇」，被战斗破坏', cards: [card(SCRAP_TUNER, '废品同调士')] }),
+      node('n11', { kind: 'damage', title: '受到伤害', text: '玩家2 受到 500 点伤害', player: 1 }),
+      node('n12', { kind: 'posChange', title: '变更表示形式', text: '「废品同调士」 变为 表侧守备表示', cards: [card(SCRAP_TUNER, '废品同调士')] }),
+      node('n13', { kind: 'activate', title: '发动魔法', cards: [card(POT, '强欲之壶')], turn: '第2回合' }),
+    ])
+    const pid = (code: number) => g.nodes.find((n) => n.card?.code === code)!.id
+    // 送墓（蓝）→ 墓地发动效果（蓝「发动效果」）→ 特殊召唤（红）
+    expect(g.edges.find((e) => e.label === '送墓')?.tone).toBe('effect')
+    const act = g.nodes.filter((n) => n.card?.code === 67441435 && n.tone === 'effect')
+    expect(act.length).toBe(2)
+    const actEdge = g.edges.find((e) => e.to === act[1].id)
+    expect(actEdge?.label).toBe('发动效果')
+    const spec = g.nodes.find((n) => n.card?.code === 67441435 && n.tone === 'summon')!
+    expect(g.edges.find((e) => e.to === spec.id)).toMatchObject({ from: act[1].id, label: '特殊召唤', tone: 'summon' })
+    // 丢弃 / 除外都从效果来源连出
+    expect(g.edges.some((e) => e.label === '丢弃' && e.tone === 'effect')).toBe(true)
+    expect(g.edges.some((e) => e.label === '除外' && e.tone === 'effect')).toBe(true)
+    // 回手为黄色检索类边；此前未登场的卡连到当前效果来源
+    const back = g.edges.find((e) => e.label === '回手')
+    expect(back?.tone).toBe('search')
+    expect(back && g.byId.has(back.from)).toBe(true)
+    // 攻击（橙）→ 战斗（橙）→ 伤害（橙）：伤害取「500 点」而非「玩家2」
+    const atk = g.nodes.find((n) => n.tone === 'battle' && n.type === 'card')!
+    expect(g.edges.find((e) => e.label === '攻击')).toMatchObject({ from: pid(SCRAP_TUNER), to: atk.id, tone: 'battle' })
+    expect(atk.note).toContain('火焰毒蛇')
+    const battle = g.nodes.find((n) => n.type === 'pill' && n.pill === '战斗结算')!
+    expect(g.edges.find((e) => e.to === battle.id)).toMatchObject({ from: atk.id, label: '战斗', tone: 'battle' })
+    const dmg = g.nodes.find((n) => n.type === 'pill' && (n.pill ?? '').startsWith('伤害'))!
+    expect(dmg.pill).toBe('伤害 -500')
+    expect(g.edges.find((e) => e.to === dmg.id)?.from).toBe(battle.id)
+    // 表示形式：灰色 pill 连到该卡最新节点
+    const pos = g.nodes.find((n) => n.type === 'pill' && n.pill === '变更表示形式')!
+    expect(pos.note).toBe('表侧守备表示')
+    expect(g.edges.find((e) => e.to === pos.id)?.tone).toBe('misc')
+    // 第 2 回合的新发动不再连到上回合的效果节点，成为根节点并带回合前缀
+    const pot = g.nodes.find((n) => n.card?.code === POT)!
+    expect(g.roots).toContain(pot.id)
+    expect(pot.rootLabel).toBe('发动魔法')
   })
 })
