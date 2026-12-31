@@ -101,6 +101,8 @@ export interface CardRef {
   sequence: number
   position?: number
   overlaySequence?: number
+  /** 卡牌专属效果简述编号（引擎 description 低位；用于在卡牌完整效果文本中高亮对应段落） */
+  descIndex?: number
 }
 
 export interface PromptBase {
@@ -161,6 +163,7 @@ export interface EffectYnPrompt extends PromptBase {
   kind: 'effectYn'
   card: CardRef
   description: string
+  descIndex?: number
 }
 
 export interface YesNoPrompt extends PromptBase {

@@ -23,6 +23,14 @@ function ref(c: Loc): CardRef {
   }
 }
 
+/** 卡牌专属效果简述编号（description 高位为卡密且等于该卡时，低位即 strings 编号） */
+function descIndexFor(desc: bigint | undefined, code: number): number | undefined {
+  if (!desc) return undefined
+  const cardCode = Number(desc >> 20n)
+  if (cardCode === 0 || cardCode !== code) return undefined
+  return Number(desc & 0xfffffn)
+}
+
 /** 将请求类消息转换为提示；非请求消息返回 null */
 export function buildPrompt(msg: OcgMessage, step: number, describe: DescriptionResolver): DuelPrompt | null {
   switch (msg.type) {
@@ -34,7 +42,7 @@ export function buildPrompt(msg: OcgMessage, step: number, describe: Description
         posChanges: msg.pos_changes.map(ref),
         monsterSets: msg.monster_sets.map(ref),
         spellSets: msg.spell_sets.map(ref),
-        activates: msg.activates.map((c) => ({ ...ref(c), description: describe(c.description) })),
+        activates: msg.activates.map((c) => ({ ...ref(c), description: describe(c.description), descIndex: descIndexFor(c.description, c.code) })),
         toBp: msg.to_bp, toEp: msg.to_ep, shuffle: msg.shuffle,
       }
       return p
@@ -42,7 +50,7 @@ export function buildPrompt(msg: OcgMessage, step: number, describe: Description
     case OcgMessageType.SELECT_BATTLECMD: {
       const p: BattlePrompt = {
         kind: 'battle', messageType: msg.type, player: msg.player as Seat, step,
-        chains: msg.chains.map((c) => ({ ...ref(c), description: describe(c.description) })),
+        chains: msg.chains.map((c) => ({ ...ref(c), description: describe(c.description), descIndex: descIndexFor(c.description, c.code) })),
         attacks: msg.attacks.map((c) => ({ ...ref(c), canDirect: c.can_direct })),
         toM2: msg.to_m2, toEp: msg.to_ep,
       }
@@ -51,7 +59,7 @@ export function buildPrompt(msg: OcgMessage, step: number, describe: Description
     case OcgMessageType.SELECT_CHAIN: {
       const p: ChainPrompt = {
         kind: 'chain', messageType: msg.type, player: msg.player as Seat, step,
-        selects: msg.selects.map((c) => ({ ...ref(c), description: describe(c.description) })),
+        selects: msg.selects.map((c) => ({ ...ref(c), description: describe(c.description), descIndex: descIndexFor(c.description, c.code) })),
         forced: msg.forced, speCount: msg.spe_count, hintTiming: msg.hint_timing, hintTimingOther: msg.hint_timing_other,
       }
       return p
@@ -59,7 +67,7 @@ export function buildPrompt(msg: OcgMessage, step: number, describe: Description
     case OcgMessageType.SELECT_EFFECTYN: {
       const p: EffectYnPrompt = {
         kind: 'effectYn', messageType: msg.type, player: msg.player as Seat, step,
-        card: ref(msg), description: describe(msg.description),
+        card: ref(msg), description: describe(msg.description), descIndex: descIndexFor(msg.description, msg.code),
       }
       return p
     }

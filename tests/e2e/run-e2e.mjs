@@ -579,11 +579,18 @@ async function scenarioB(browser) {
   })
 
   await step('连锁响应：发动增援，MD 风格小弹窗确认连锁 → 对方以灰流丽连锁并使其无效', async () => {
+    const boardBefore = await page.locator('.duel-board').boundingBox()
+    const cellBefore = await page.locator('.duel-cell').first().boundingBox()
     await page.locator('.duel-hand-card .gcard', { hasText: '增援' }).first().click()
     await clickActionAndPlace(page, '发动 增援')
     // MD 风格连锁确认小弹窗：要连锁发动效果吗？[发动][不发动]
     const popup = page.locator('[data-testid="chain-popup"]')
     await popup.waitFor({ timeout: 8000 })
+    // 连锁弹窗为浮层：弹出时决斗盘高度与格位尺寸不变（不被底部新增 UI 挤压）
+    const boardDuring = await page.locator('.duel-board').boundingBox()
+    const cellDuring = await page.locator('.duel-cell').first().boundingBox()
+    assert(boardBefore && boardDuring && Math.abs(boardDuring.height - boardBefore.height) <= 1, `连锁弹窗不应挤压决斗盘：${boardBefore?.height} -> ${boardDuring?.height}`)
+    assert(cellBefore && cellDuring && Math.abs(cellDuring.height - cellBefore.height) <= 1, `连锁弹窗不应改变格位高度：${cellBefore?.height} -> ${cellDuring?.height}`)
     const popupText = await popup.innerText()
     assert(popupText.includes('是否连锁发动效果') && popupText.includes('灰流丽') && popupText.includes('不发动'), `连锁弹窗内容异常：${popupText.replace(/\n+/g, ' | ').slice(0, 160)}`)
     // 弹窗附上可发动卡牌的卡图（两张手牌灰流丽）
@@ -1283,12 +1290,15 @@ async function scenarioI(browser) {
       await page.waitForTimeout(250)
       const hoverText = await page.locator('.duel-detail-panel .card-detail-name').innerText()
       assert(hoverText.includes('强欲之壶'), `悬停手牌后左侧面板应切换为强欲之壶：${hoverText}`)
-      // 左侧描述框内：当前可发动的效果以黄铜色字体高亮
-      const activeEl = page.locator('.duel-detail-panel [data-testid="ddp-active-effects"] .ddp-active-effect').first()
+      // 左侧描述框内：可发动效果对应的完整效果段落直接变为黄铜高亮色（不再使用独立黄框）
+      await page.waitForTimeout(200)
+      const activeEl = page.locator('.duel-detail-panel .card-detail-desc [data-testid="ddp-effect-active"]').first()
       await activeEl.waitFor({ timeout: 3000 })
-      const activeStyle = await activeEl.evaluate((el) => ({ text: el.textContent || '', color: getComputedStyle(el).color }))
-      assert(activeStyle.text.includes('可发动效果'), `左侧描述框应列出可发动效果：${JSON.stringify(activeStyle)}`)
-      assert(activeStyle.color === 'rgb(227, 183, 101)', `可发动效果文字应为黄铜高亮色：${activeStyle.color}`)
+      const activeStyle = await activeEl.evaluate((el) => ({ text: el.textContent || '', color: getComputedStyle(el).color, bg: getComputedStyle(el).backgroundColor, tag: el.tagName }))
+      assert(activeStyle.text.includes('自己抽2张') && activeStyle.text.includes('①'), `高亮的应是完整效果段落文本：${JSON.stringify(activeStyle)}`)
+      assert(activeStyle.color === 'rgb(227, 183, 101)', `可发动效果段落应为黄铜高亮色：${activeStyle.color}`)
+      assert(activeStyle.bg === 'rgba(0, 0, 0, 0)', `高亮段落不应有底色框：${activeStyle.bg}`)
+      assert((await page.locator('.duel-detail-panel [data-testid="ddp-active-effects"], .duel-detail-panel .ddp-active-effects').count()) === 0, '不应再有独立的「可发动效果」黄色框')
       await shot(page, '27b-duel-desktop-detail-1280x800')
     })
     await step('桌面 MD 风格操作按钮：点手牌 → 卡片左上「发动效果」/右上「取消」→ 发动强欲之壶抽 2 张卡', async () => {
@@ -1314,8 +1324,15 @@ async function scenarioI(browser) {
       assert(panelName.includes('强欲之壶'), '点按手牌同时更新左侧详情面板')
       await page.waitForTimeout(250)
       await shot(page, '27c-duel-desktop-md-actions-1280x800')
+      const boardIdle = await page.locator('.duel-board').boundingBox()
+      const cellIdle = await page.locator('.duel-cell').first().boundingBox()
       await actBtn.click()
       await page.locator('.duel-cell.highlight').first().waitFor({ timeout: 5000 })
+      // 进入放置模式（底部浮层出现）时决斗盘保持稳定，不被挤压
+      const boardPlace = await page.locator('.duel-board').boundingBox()
+      const cellPlace = await page.locator('.duel-cell').first().boundingBox()
+      assert(boardIdle && boardPlace && Math.abs(boardPlace.height - boardIdle.height) <= 1, `放置模式不应挤压决斗盘：${boardIdle?.height} -> ${boardPlace?.height}`)
+      assert(cellIdle && cellPlace && Math.abs(cellPlace.height - cellIdle.height) <= 1, `放置模式不应改变格位高度：${cellIdle?.height} -> ${cellPlace?.height}`)
       await page.locator('.duel-cell.highlight').first().click()
       await passOptionalChains(page)
       await page.waitForFunction((n) => document.querySelectorAll('.duel-hand-card').length === n + 1, before, { timeout: 6000 })

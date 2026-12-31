@@ -585,6 +585,7 @@ ul { margin: 0; padding: 0; list-style: none; }
 
 /* ---------- 决斗界面 ---------- */
 .duel-page {
+  --duel-bottom-h: 166px;
   height: 100%;
   height: 100dvh;
   display: flex;
@@ -709,31 +710,63 @@ ul { margin: 0; padding: 0; list-style: none; }
 .duel-hand-card .gcard .gc-name { font-size: 9.5px; }
 .duel-hand-empty { height: 64px; display: flex; align-items: center; justify-content: center; color: var(--text-mute); font-size: 12px; }
 
+/* 底部操作栏：高度固定（LP 条 36 + 提示框 54 + 操作行 44 + 间距/内边距），
+   提示文字行与按钮行始终占位，避免提示变化时挤压上方决斗盘导致场地大小跳动 */
 .duel-bottom {
   flex: none;
+  height: calc(var(--duel-bottom-h) + var(--safe-bottom));
+  box-sizing: border-box;
   padding: 8px 8px calc(8px + var(--safe-bottom));
   background: rgba(13, 15, 20, 0.96);
   border-top: 1px solid var(--line);
   display: flex; flex-direction: column; gap: 8px;
+  overflow: hidden;
   z-index: 10;
 }
+.duel-bottom > .duel-player-bar { margin: 0; height: 36px; min-height: 36px; flex: none; }
 .duel-prompt-box {
   display: flex; align-items: center; gap: 8px;
-  min-height: 40px;
-  padding: 8px 12px;
+  height: 54px; flex: none;
+  padding: 6px 12px;
   border-radius: 8px;
   background: var(--panel);
   border: 1px solid var(--line);
+  overflow: hidden;
 }
 .duel-prompt-box.mine { background: rgba(210, 160, 74, 0.08); border-color: rgba(210, 160, 74, 0.35); }
 .duel-prompt-box.idle { background: var(--panel); border-color: var(--line); }
-.duel-prompt-box .ptext { flex: 1; min-width: 0; font-size: 13px; line-height: 1.45; }
+.duel-prompt-box .ptext { flex: 1; min-width: 0; font-size: 13px; line-height: 1.45; overflow: hidden; }
+.duel-prompt-box .ptext-main { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 20px; }
 .duel-prompt-box .ptext b { color: #fff; font-weight: 700; }
-.duel-prompt-box .ptext .hint { color: var(--accent-hi); font-size: 12px; margin-top: 2px; }
-.duel-action-row { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding-bottom: 1px; }
+.duel-prompt-box .ptext .hint { color: var(--accent-hi); font-size: 12px; margin-top: 2px; line-height: 16px; min-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.duel-action-row { display: flex; align-items: center; gap: 8px; height: 44px; flex: none; overflow-x: auto; scrollbar-width: none; padding-bottom: 1px; }
 .duel-action-row::-webkit-scrollbar { display: none; }
 .duel-action-row .btn { flex: none; }
 .duel-action-row .btn.grow { flex: 1; }
+
+/* 浮于决斗盘上层的动态面板（错误提示 / 放置区域 / 是否发动等），不参与布局、不挤压决斗盘 */
+.duel-float-stack {
+  position: absolute; left: 0; right: 0;
+  bottom: calc(var(--duel-bottom-h) + var(--safe-bottom) + 8px);
+  z-index: 36;
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+  padding: 0 8px; pointer-events: none;
+}
+.duel-float-stack > * { pointer-events: auto; width: 100%; max-width: 560px; box-sizing: border-box; }
+.duel-float-stack .pick-panel {
+  border-top: 0; border-radius: 10px;
+  background: rgba(20, 23, 30, 0.88);
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  border: 1px solid var(--line-2);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  overflow: hidden;
+}
+.duel-float-stack .float-banner {
+  border-radius: 8px; padding: 8px 12px;
+  border: 1px solid rgba(229, 72, 77, 0.45);
+  background: rgba(20, 23, 30, 0.92);
+}
+.duel-float-stack .pick-panel .btn-row { padding: 8px 12px; }
 
 .pick-panel { border-top: 1px solid var(--line); }
 .pick-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px 4px; }

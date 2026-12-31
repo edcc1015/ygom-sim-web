@@ -8,7 +8,38 @@ import { CardFace } from './CardFace'
 import { locationText, reasonText } from '../duel/log/format'
 
 /** 卡牌详情正文（竖屏用于底部弹层，横屏用于左侧常驻详情面板） */
-export function CardDetailBody(props: { code: number; instance?: CardInstance | null; counts?: { main: number; extra: number; side: number }; activeEffects?: string[] }) {
+export interface ActiveEffectInfo { text: string; descIndex?: number }
+
+const EFFECT_MARKERS = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳'
+
+/** 把卡牌完整效果文本按 ①②③… 拆成段落（不含标记的文本整体视为第 0 段） */
+export function splitEffectSegments(desc: string): { preamble: string; segments: { index: number; text: string }[] } {
+  const text = desc.replace(/\r\n/g, '\n')
+  const collect = (lineStartOnly: boolean) => {
+    const out: number[] = []
+    for (let i = 0; i < text.length; i++) {
+      if (EFFECT_MARKERS.indexOf(text[i]) < 0) continue
+      if (lineStartOnly) {
+        let j = i - 1
+        while (j >= 0 && (text[j] === ' ' || text[j] === '\t')) j--
+        if (j >= 0 && text[j] !== '\n') continue
+      } else {
+        const next = text[i + 1]
+        if (next !== '：' && next !== ':') continue
+      }
+      out.push(i)
+    }
+    return out
+  }
+  let positions = collect(true)
+  if (positions.length === 0) positions = collect(false)
+  if (positions.length === 0) return { preamble: '', segments: [{ index: 0, text }] }
+  const preamble = text.slice(0, positions[0])
+  const segments = positions.map((p, k) => ({ index: k, text: text.slice(p, k + 1 < positions.length ? positions[k + 1] : undefined) }))
+  return { preamble, segments }
+}
+
+export function CardDetailBody(props: { code: number; instance?: CardInstance | null; counts?: { main: number; extra: number; side: number }; activeEffects?: ActiveEffectInfo[] }) {
   const db = useAppStore((s) => s.db)
   if (!db || !props.code) return null
   const code = props.code
@@ -56,15 +87,26 @@ export function CardDetailBody(props: { code: number; instance?: CardInstance | 
           <div className="tiny mute">卡密 {code}{card?.alias ? ` · 别名 ${card.alias}` : ''}{card?.ot ? ` · ${otLabel(card.ot)}` : ''}</div>
         </div>
       </div>
-      <div className={`card-detail-desc ${props.activeEffects && props.activeEffects.length > 0 ? 'has-active' : ''}`}>
-        {props.activeEffects && props.activeEffects.length > 0 && (
-          <div className="ddp-active-effects" data-testid="ddp-active-effects">
-            {props.activeEffects.map((t, i) => <div key={i} className="ddp-active-effect">{t ? `可发动效果：${t}` : '可发动效果'}</div>)}
-            {props.activeEffects.length > 1 && <div className="ddp-active-more">多个效果可发动，点击卡片后选择</div>}
+      {(() => {
+        const desc = text?.desc ?? ''
+        if (!desc) return <div className="card-detail-desc"><span className="mute">（该卡没有效果文本）</span></div>
+        const { preamble, segments } = splitEffectSegments(desc)
+        const active = props.activeEffects ?? []
+        const hl = new Set<number>()
+        for (const eff of active) {
+          if (eff.descIndex !== undefined && eff.descIndex >= 0 && eff.descIndex < segments.length) hl.add(eff.descIndex)
+          else if (eff.descIndex !== undefined && eff.descIndex >= segments.length && segments.length > 0 && active.length === 1) hl.add(segments.length - 1)
+          else if (segments.length === 1) hl.add(0)
+        }
+        return (
+          <div className="card-detail-desc">
+            {preamble ? <span>{preamble}</span> : null}
+            {segments.map((seg) => hl.has(seg.index)
+              ? <mark key={seg.index} className="ddp-effect-active" data-testid="ddp-effect-active">{seg.text}</mark>
+              : <span key={seg.index}>{seg.text}</span>)}
           </div>
-        )}
-        {text?.desc ? text.desc : <span className="mute">（该卡没有效果文本）</span>}
-      </div>
+        )
+      })()}
       {card && card.setcodes.length > 0 && (
         <div className="card-detail-state">
           {db.setLabels(card).map((s) => <span key={s} className="chip">{s}</span>)}

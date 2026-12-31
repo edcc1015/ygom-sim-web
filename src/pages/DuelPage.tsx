@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { cardMatchesOpcode, OcgLocation } from 'ocgcore-wasm'
 import { useAppStore } from '../app/app-store'
 import { navigate } from '../app/router'
-import { CardDetailBody, CardDetailSheet } from '../components/CardDetailSheet'
+import { CardDetailBody, CardDetailSheet, type ActiveEffectInfo } from '../components/CardDetailSheet'
 import { CardFace } from '../components/CardFace'
 import { Sheet } from '../components/Sheet'
 import { toast } from '../components/Toast'
@@ -820,6 +820,8 @@ export function DuelPage() {
       }
       case 'place':
       case 'disfield':
+        // 尚未选择任何区域时不显示空的浮层面板（避免悬浮空条遮挡手牌）
+        if (places.length === 0) return null
         return (
           <div className="pick-panel">
             <div className="row wrap" style={{ padding: '8px 12px 6px' }}>
@@ -1100,22 +1102,27 @@ export function DuelPage() {
     if (!panelDetail || !prompt) return []
     const ctrl = panelDetail.instance?.controller
     const match = (r: CardRef) => r.code === panelDetail.code && (ctrl === undefined || r.controller === ctrl)
-    const out: string[] = []
-    const add = (t: string) => { if (!out.includes(t)) out.push(t) }
-    // 仅收集「可发动的效果」（效果发动 / 连锁 / 是否发动），通常召唤、盖放等规则操作不算效果，不在此高亮
+    const out: ActiveEffectInfo[] = []
+    const add = (text: string, descIndex?: number) => {
+      if (!out.some((o) => o.text === text && o.descIndex === descIndex)) out.push({ text, descIndex })
+    }
+    // 仅收集「可发动的效果」（效果发动 / 连锁 / 是否发动），用于在完整效果文本中高亮对应段落
     if (prompt.kind === 'idle') {
-      prompt.activates.filter(match).forEach((r) => add(r.description || ''))
+      prompt.activates.filter(match).forEach((r) => add(r.description || '', r.descIndex))
     } else if (prompt.kind === 'battle') {
-      prompt.chains.filter(match).forEach((r) => add(r.description || ''))
+      prompt.chains.filter(match).forEach((r) => add(r.description || '', r.descIndex))
     } else if (prompt.kind === 'effectYn') {
-      if (prompt.card.code === panelDetail.code) add(prompt.description || '')
+      if (prompt.card.code === panelDetail.code) add(prompt.description || '', prompt.descIndex)
     } else if (prompt.kind === 'chain') {
-      prompt.selects.filter(match).forEach((r) => add(r.description || ''))
+      prompt.selects.filter(match).forEach((r) => add(r.description || '', r.descIndex))
     }
     return out
   })()
 
   // 横屏 MD 风格操作按钮：效果发动按钮（多个效果时点击弹出选择窗）+ 其它可用操作（召唤/盖放/变更表示形式等）+ 取消
+  // 非空闲/战斗类提示（放置区域、是否发动等）的按钮面板：浮于决斗盘上层显示，不再占据底部布局高度
+  const inlinePanel = !ended && !pickSheetActive ? renderPickPanel() : null
+
   const popoverActions = actionInst && isLandscape && actionAnchor ? actionsFor(actionInst) : []
   const popoverEffectActs = popoverActions.filter((a) => a.key.startsWith('act-') || a.key.startsWith('ch-'))
   const popoverOtherActs = popoverActions.filter((a) => !(a.key.startsWith('act-') || a.key.startsWith('ch-')))
@@ -1175,20 +1182,25 @@ export function DuelPage() {
 
       <div className="duel-bottom">
         {lpBar(mySeat)}
-        {error && <div className="log-line error" style={{ borderRadius: 8 }}>错误：{error}</div>}
-        {autoFailed && !ended && <div className="log-line error" style={{ borderRadius: 8 }}>被动对手无法自动处理当前选择，请代为完成。</div>}
         {promptText && (
-          <div className={`duel-prompt-box ${promptBoxClass}`}>
+          <div className={`duel-prompt-box ${promptBoxClass}`} title={`${promptText.main}${promptText.hint ? `\n${promptText.hint}` : ''}`}>
             <div className="ptext">
-              <div><b>{promptText.main}</b></div>
-              {promptText.hint ? <div className="hint">{promptText.hint}</div> : null}
+              <div className="ptext-main"><b>{promptText.main}</b></div>
+              <div className="hint">{promptText.hint || '\u00A0'}</div>
             </div>
             {busy && <span className="tiny muted">处理中…</span>}
           </div>
         )}
-        {!ended && actionButtons && <div className="duel-action-row">{actionButtons}</div>}
-        {!ended && !pickSheetActive && renderPickPanel()}
+        {!ended && <div className="duel-action-row">{actionButtons}</div>}
       </div>
+      {/* 浮于决斗盘上层的动态面板：错误提示、放置区域/是否发动等按钮，不挤压决斗盘 */}
+      {(error || (autoFailed && !ended) || inlinePanel) && (
+        <div className="duel-float-stack" aria-live="polite">
+          {error && <div className="log-line error float-banner">错误：{error}</div>}
+          {autoFailed && !ended && <div className="log-line error float-banner">被动对手无法自动处理当前选择，请代为完成。</div>}
+          {inlinePanel}
+        </div>
+      )}
       </div>
 
       {pickSheetActive && prompt && promptText && (
