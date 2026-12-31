@@ -1683,7 +1683,19 @@ async function scenarioK(browser) {
     assert(actNode && actNode.title === '发动魔法', `强欲之壶应为发动魔法节点：${JSON.stringify(actNode)}`)
     return `路线图 ${imgInfo.w}×${imgInfo.h}；记录 ${exported.recording.nodes.length} 步（${[...new Set(kinds)].join('/')}）`
   })
-  await step('删除录制 → 导入刚才导出的记录文件 → 重新出现在列表并可再次查看路线图', async () => {
+  await step('重命名录制 → 删除录制 → 导入刚才导出的记录文件 → 重新出现在列表并可再次查看路线图', async () => {
+    // 重命名：列表内联弹窗修改路线名称并保存
+    const renameRow = page.locator('[data-testid="route-row"]').first()
+    await renameRow.locator('[data-testid="route-rename-btn"]').click()
+    await page.locator('.modal-head h3', { hasText: '重命名展开路线' }).waitFor({ timeout: 4000 })
+    const renameInput = page.locator('[data-testid="route-rename-input"]')
+    await renameInput.fill('我的展开路线')
+    await page.locator('[data-testid="route-rename-confirm-btn"]').click()
+    await page.waitForFunction(() => {
+      const t = document.querySelector('[data-testid="route-row"] .route-row-title')
+      return t && t.textContent?.includes('我的展开路线')
+    }, null, { timeout: 5000 })
+    assert((await page.locator('[data-testid="route-row"]').first().innerText()).includes('我的展开路线'), '重命名后列表标题应更新')
     await page.locator('[data-testid="route-delete-btn"]').first().click()
     await page.locator('[data-testid="confirm-btn"]').click()
     await page.waitForFunction(() => document.querySelectorAll('[data-testid="route-row"]').length === 0, null, { timeout: 5000 })

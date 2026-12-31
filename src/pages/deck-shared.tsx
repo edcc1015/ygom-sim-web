@@ -182,6 +182,9 @@ export function downloadTextFile(filename: string, text: string): void {
 export function RenameModal(props: {
   open: boolean
   title?: string
+  fieldLabel?: string
+  placeholder?: string
+  emptyMessage?: string
   initial: string
   confirmLabel?: string
   inputTestId?: string
@@ -203,7 +206,7 @@ export function RenameModal(props: {
   const submit = async () => {
     const trimmed = value.trim()
     if (!trimmed) {
-      toast('卡组名称不能为空', true)
+      toast(props.emptyMessage ?? '卡组名称不能为空', true)
       return
     }
     if (busy) return
@@ -236,7 +239,7 @@ export function RenameModal(props: {
       }
     >
       <div className="field">
-        <label htmlFor="deck-rename-input">卡组名称</label>
+        <label htmlFor="deck-rename-input">{props.fieldLabel ?? '卡组名称'}</label>
         <input
           id="deck-rename-input"
           className="input"
@@ -244,7 +247,7 @@ export function RenameModal(props: {
           value={value}
           autoFocus
           maxLength={60}
-          placeholder="输入卡组名称"
+          placeholder={props.placeholder ?? '输入卡组名称'}
           onChange={(e) => setValue(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
@@ -253,7 +256,7 @@ export function RenameModal(props: {
             }
           }}
         />
-        <div className="tiny mute">名称仅保存在本机，最多 60 个字符。</div>
+        <div className="tiny mute">名称保存在本机，最多 60 个字符。</div>
       </div>
     </Modal>
   )

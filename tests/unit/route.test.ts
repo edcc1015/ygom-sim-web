@@ -244,10 +244,10 @@ describe('route-graph：展开节点 → 树状路线图（卡牌节点 + 分类
     expect(g2.edges.length).toBe(2)
   })
 
-  it('墓地发动 / 特殊召唤 / 丢弃 / 除外 / 回手 / 攻击战斗伤害 / 表示形式 / 回合切换', () => {
+  it('送墓/丢弃/除外以「小卡批注」挂在导致它的卡上（不重复画大卡、不占步数）；墓地发动/特召/回手/战斗/表示形式/回合切换', () => {
     const g = buildRouteGraph([
       node('n1', { kind: 'activate', title: '发动魔法', cards: [card(81439173, '愚蠢的埋葬')] }),
-      node('n2', { kind: 'toGrave', title: '送去墓地', cards: [card(67441435, '成长的鳞茎')] }),
+      node('n2', { kind: 'toGrave', title: '送去墓地', text: '「成长的鳞茎」从卡组送去墓地（效果）', cards: [card(67441435, '成长的鳞茎')] }),
       node('n3', { kind: 'activate', title: '发动效果', cards: [card(67441435, '成长的鳞茎')] }),
       node('n4', { kind: 'special', title: '特殊召唤', cards: [card(67441435, '成长的鳞茎')] }),
       node('n5', { kind: 'discard', title: '丢弃', cards: [card(SKULL, '混沌之魔王-骸骨恶魔')] }),
@@ -261,21 +261,25 @@ describe('route-graph：展开节点 → 树状路线图（卡牌节点 + 分类
       node('n13', { kind: 'activate', title: '发动魔法', cards: [card(POT, '强欲之壶')], turn: '第2回合' }),
     ])
     const pid = (code: number) => g.nodes.find((n) => n.card?.code === code)!.id
-    // 送墓（蓝）→ 墓地发动效果（蓝「发动效果」）→ 特殊召唤（红）
-    expect(g.edges.find((e) => e.label === '送墓')?.tone).toBe('effect')
-    const act = g.nodes.filter((n) => n.card?.code === 67441435 && n.tone === 'effect')
-    expect(act.length).toBe(2)
-    const actEdge = g.edges.find((e) => e.to === act[1].id)
-    expect(actEdge?.label).toBe('发动效果')
+    // 送墓不再生成大卡节点，而是在「愚蠢的埋葬」上批注「成长的鳞茎 送墓·效果」
+    expect(g.nodes.some((n) => n.card?.code === 67441435 && n.tone === 'effect' && n.rootLabel)).toBe(false)
+    const burial = g.nodes.find((n) => n.card?.code === 81439173)!
+    expect(burial.step).toBe(1)
+    expect(burial.moves).toEqual([{ card: card(67441435, '成长的鳞茎'), label: '送墓', why: '效果', kind: 'toGrave' }])
+    // 墓地发动「成长的鳞茎」连到批注它的卡（愚蠢的埋葬）
+    const bulbAct = g.nodes.find((n) => n.card?.code === 67441435 && n.tone === 'effect')!
+    expect(bulbAct.step).toBe(2)
+    expect(g.edges.find((e) => e.to === bulbAct.id)).toMatchObject({ from: burial.id, label: '发动效果', tone: 'effect' })
+    // 特殊召唤连到发动效果；丢弃/除外批注在特召节点上（不占步数）
     const spec = g.nodes.find((n) => n.card?.code === 67441435 && n.tone === 'summon')!
-    expect(g.edges.find((e) => e.to === spec.id)).toMatchObject({ from: act[1].id, label: '特殊召唤', tone: 'summon' })
-    // 丢弃 / 除外都从效果来源连出
-    expect(g.edges.some((e) => e.label === '丢弃' && e.tone === 'effect')).toBe(true)
-    expect(g.edges.some((e) => e.label === '除外' && e.tone === 'effect')).toBe(true)
-    // 回手为黄色检索类边；此前未登场的卡连到当前效果来源
+    expect(spec.step).toBe(3)
+    expect(g.edges.find((e) => e.to === spec.id)).toMatchObject({ from: bulbAct.id, label: '特殊召唤', tone: 'summon' })
+    expect(spec.moves.map((m) => [m.label, m.why])).toEqual([['丢弃', ''], ['除外', '']])
+    // 回手为黄色检索类边；此前未登场的卡连到当前效果来源（特召节点），步数为 4
     const back = g.edges.find((e) => e.label === '回手')
     expect(back?.tone).toBe('search')
-    expect(back && g.byId.has(back.from)).toBe(true)
+    expect(g.byId.get(back!.from)?.id).toBe(spec.id)
+    expect(g.byId.get(back!.to)?.step).toBe(4)
     // 攻击（橙）→ 战斗（橙）→ 伤害（橙）：伤害取「500 点」而非「玩家2」
     const atk = g.nodes.find((n) => n.tone === 'battle' && n.type === 'card')!
     expect(g.edges.find((e) => e.label === '攻击')).toMatchObject({ from: pid(SCRAP_TUNER), to: atk.id, tone: 'battle' })
@@ -289,9 +293,50 @@ describe('route-graph：展开节点 → 树状路线图（卡牌节点 + 分类
     const pos = g.nodes.find((n) => n.type === 'pill' && n.pill === '变更表示形式')!
     expect(pos.note).toBe('表侧守备表示')
     expect(g.edges.find((e) => e.to === pos.id)?.tone).toBe('misc')
-    // 第 2 回合的新发动不再连到上回合的效果节点，成为根节点并带回合前缀
+    // 步数：送墓/丢弃/除外批注不占步数（1..9），第 2 回合的发动为第 10 步且成为根节点
     const pot = g.nodes.find((n) => n.card?.code === POT)!
+    expect(pot.step).toBe(10)
+    expect(g.stepCount).toBe(10)
     expect(g.roots).toContain(pot.id)
     expect(pot.rootLabel).toBe('发动魔法')
   })
+
+  it('旧录制/引擎分批事件兼容：作为素材节点合并到随后的同调召唤（素材从场上怪兽以红色箭头汇合），连续重复召唤合并，步数连续', () => {
+    const g = buildRouteGraph([
+      node('n1', { kind: 'activate', title: '发动魔法', cards: [card(32807846, '增援')] }),
+      node('n2', { kind: 'toHand', title: '加入手牌', cards: [card(97556336, '无垢者 米底乌斯')] }),
+      node('n3', { kind: 'summon', title: '通常召唤', cards: [card(97556336, '无垢者 米底乌斯')] }),
+      node('n4', { kind: 'activate', title: '发动效果', cards: [card(97556336, '无垢者 米底乌斯')] }),
+      node('n5', { kind: 'special', title: '特殊召唤', cards: [card(12375297, '耀圣诗之狱神精')] }),
+      // 引擎把素材送墓拆到独立的「作为素材」节点
+      node('n6', { kind: 'toGrave', title: '作为素材', text: '「无垢者 米底乌斯」、「耀圣诗之狱神精」 送去墓地', cards: [card(97556336, '无垢者 米底乌斯'), card(12375297, '耀圣诗之狱神精')] }),
+      node('n7', { kind: 'synchro', title: '同调召唤', cards: [card(37675907, '加速同调士')] }),
+      // 同一次召唤被重复派发（召唤 + 素材 + 再次召唤）
+      node('n8', { kind: 'synchro', title: '同调召唤', cards: [card(37675907, '加速同调士')] }),
+      node('n9', { kind: 'toGrave', title: '作为素材', text: '「无垢者 米底乌斯」、「耀圣诗之狱神精」 送去墓地', cards: [card(97556336, '无垢者 米底乌斯'), card(12375297, '耀圣诗之狱神精')] }),
+      node('n10', { kind: 'synchro', title: '同调召唤', cards: [card(37675907, '加速同调士')] }),
+      node('n11', { kind: 'activate', title: '发动效果', text: '玩家1 发动效果「加速同调士」 — 等级改变', cards: [card(37675907, '加速同调士')] }),
+      node('n12', { kind: 'toGrave', title: '送去墓地', text: '「喷气同调士」从卡组送去墓地（代价）', cards: [card(9742784, '喷气同调士')] }),
+    ])
+    const syn = g.nodes.filter((n) => n.card?.code === 37675907 && n.tone === 'summon')
+    expect(syn.length).toBe(1) // 重复的 3 次同调召唤合并为 1 次
+    expect(syn[0].step).toBe(6)
+    expect(syn[0].note).toContain('素材')
+    // 素材从场上的怪兽节点（g3 通常召唤 / g5 特殊召唤）连到同调怪兽
+    const matEdges = g.edges.filter((e) => e.to === syn[0].id)
+    expect(matEdges.length).toBe(2)
+    expect(matEdges.every((e) => e.label === '同调召唤' && e.tone === 'summon')).toBe(true)
+    const fromCodes = matEdges.map((e) => g.byId.get(e.from)?.card?.code).sort()
+    expect(fromCodes).toEqual([97556336, 12375297].sort())
+    for (const e of matEdges) expect(g.byId.get(e.from)?.tone).toBe('summon')
+    // 作为素材的节点不再单独出现（没有「作为素材」的送墓小卡批注）
+    expect(g.nodes.every((n) => !n.moves.some((m) => m.label === '送墓' && m.card.code === 12375297))).toBe(true)
+    // 加速同调士发动的代价送墓：即使之后不再使用，也以小卡批注「喷气同调士 送墓·代价」挂在发动节点上
+    const eff = g.nodes.find((n) => n.card?.code === 37675907 && n.tone === 'effect')!
+    expect(eff.step).toBe(7)
+    expect(eff.moves).toEqual([{ card: card(9742784, '喷气同调士'), label: '送墓', why: '代价', kind: 'toGrave' }])
+    expect(g.nodes.some((n) => n.card?.code === 9742784)).toBe(false)
+    expect(g.stepCount).toBe(7)
+  })
+
 })

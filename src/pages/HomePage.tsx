@@ -5,12 +5,13 @@ import { useDecksStore } from '../decks/deck-store'
 import { toast } from '../components/Toast'
 import { Icon } from '../components/Icon'
 import { DuelPreview } from '../components/DuelPreview'
-import { ConfirmModal } from './deck-shared'
+import { ConfirmModal, RenameModal } from './deck-shared'
 import { RouteViewerSheet } from '../components/RouteViewerSheet'
 import { useRecordingStore } from '../recordings/recorder'
 import { downloadBlob, downloadRecordingFile, parseRouteFileText, safeRecordingFileName } from '../recordings/route-file'
 import { renderRouteImageBlob } from '../recordings/route-image'
 import type { RouteRecording } from '../recordings/types'
+import { countRouteSteps } from '../recordings/route-graph'
 
 export function HomePage() {
   const version = useAppStore((s) => s.version)
@@ -26,10 +27,12 @@ export function HomePage() {
   const recordingsLoaded = useRecordingStore((s) => s.loaded)
   const loadRecordings = useRecordingStore((s) => s.loadRecordings)
   const removeRecording = useRecordingStore((s) => s.removeRecording)
+  const renameRecording = useRecordingStore((s) => s.renameRecording)
   const saveImportedRecording = useRecordingStore((s) => s.saveImportedRecording)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const [viewing, setViewing] = useState<RouteRecording | null>(null)
   const [deleting, setDeleting] = useState<RouteRecording | null>(null)
+  const [renaming, setRenaming] = useState<RouteRecording | null>(null)
   const [imageBusyId, setImageBusyId] = useState<string | null>(null)
 
   useEffect(() => {
@@ -48,7 +51,7 @@ export function HomePage() {
       const parsed = parseRouteFileText(text)
       if (!parsed.ok) { toast(`导入失败：${parsed.error}`, true); return }
       await saveImportedRecording(parsed.recording)
-      toast(`已导入展开路线「${parsed.recording.name}」（${parsed.recording.nodes.length} 步）`)
+      toast(`已导入展开路线「${parsed.recording.name}」（${countRouteSteps(parsed.recording.nodes)} 步）`)
     } catch (e) {
       toast(`导入失败：${e instanceof Error ? e.message : String(e)}`, true)
     }
@@ -145,13 +148,14 @@ export function HomePage() {
                 <div className="route-row-main">
                   <div className="route-row-title ellipsis">{r.name}</div>
                   <div className="route-row-meta tiny muted">
-                    {fmtWhen(r.createdAt)} · {r.nodes.length} 步{r.startTurn ? ` · 第 ${r.startTurn}${r.endTurn && r.endTurn !== r.startTurn ? `–${r.endTurn}` : ''} 回合` : ''}{r.source === 'imported' ? ' · 导入' : ''}
+                    {fmtWhen(r.createdAt)} · {countRouteSteps(r.nodes)} 步{r.startTurn ? ` · 第 ${r.startTurn}${r.endTurn && r.endTurn !== r.startTurn ? `–${r.endTurn}` : ''} 回合` : ''}{r.source === 'imported' ? ' · 导入' : ''}
                   </div>
                 </div>
                 <div className="route-row-actions">
                   <button className="btn xs" data-testid="route-view-btn" onClick={() => setViewing(r)}>路线图</button>
                   <button className="btn xs" data-testid="route-image-btn" disabled={imageBusyId === r.id} onClick={() => { void exportRouteImage(r) }}>{imageBusyId === r.id ? '生成中…' : '导出图片'}</button>
                   <button className="btn xs" data-testid="route-file-btn" onClick={() => { downloadRecordingFile(r, version?.dataVersion); toast('已导出展开路线记录文件') }}>导出文件</button>
+                  <button className="btn xs" data-testid="route-rename-btn" onClick={() => setRenaming(r)}>重命名</button>
                   <button className="btn xs danger" data-testid="route-delete-btn" onClick={() => setDeleting(r)}>删除</button>
                 </div>
               </div>
@@ -214,6 +218,26 @@ export function HomePage() {
         </div>
       </div>
       <RouteViewerSheet recording={viewing} db={db} dataVersion={version?.dataVersion} onClose={() => setViewing(null)} />
+      <RenameModal
+        open={Boolean(renaming)}
+        title="重命名展开路线"
+        fieldLabel="路线名称"
+        placeholder="输入路线名称"
+        emptyMessage="路线名称不能为空"
+        initial={renaming?.name ?? ''}
+        confirmLabel="保存"
+        inputTestId="route-rename-input"
+        confirmTestId="route-rename-confirm-btn"
+        onClose={() => setRenaming(null)}
+        onConfirm={async (name) => {
+          if (renaming) {
+            await renameRecording(renaming.id, name)
+            setViewing((v) => (v && v.id === renaming.id ? { ...v, name } : v))
+            toast('已重命名展开路线')
+          }
+          setRenaming(null)
+        }}
+      />
       <ConfirmModal
         open={Boolean(deleting)}
         title="删除展开路线"

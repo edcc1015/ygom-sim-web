@@ -38,6 +38,7 @@ interface RecordingState {
   cancelRecording: () => void
   loadRecordings: () => Promise<void>
   removeRecording: (id: string) => Promise<void>
+  renameRecording: (id: string, name: string) => Promise<void>
   saveImportedRecording: (rec: RouteRecording) => Promise<RouteRecording>
 }
 
@@ -74,7 +75,7 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
     activeMeta = null
     set({ active: false, startedAt: null, nodeCount: 0 })
     if (!b || !meta) return null
-    const nodes = b.getNodes().slice()
+    const nodes = b.finish().slice()
     if (nodes.length === 0) return null
     const now = Date.now()
     let endTurn: number | undefined
@@ -127,6 +128,20 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
       console.warn('删除展开路线失败：', e)
     }
     set({ recordings: get().recordings.filter((r) => r.id !== id) })
+  },
+
+  renameRecording: async (id, name) => {
+    const trimmed = name.trim()
+    if (!trimmed) return
+    const prev = get().recordings.find((r) => r.id === id)
+    if (!prev) return
+    const updated: RouteRecording = { ...prev, name: trimmed, updatedAt: Date.now() }
+    try {
+      await recordingRepo.save(updated)
+    } catch (e) {
+      console.warn('重命名展开路线失败：', e)
+    }
+    set({ recordings: get().recordings.map((r) => (r.id === id ? updated : r)) })
   },
 
   saveImportedRecording: async (rec) => {

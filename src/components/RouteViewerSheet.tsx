@@ -4,6 +4,7 @@ import type { CardDatabase } from '../cards/card-db'
 import { renderRouteImageBlob } from '../recordings/route-image'
 import { downloadBlob, downloadRecordingFile, safeRecordingFileName } from '../recordings/route-file'
 import type { RouteRecording } from '../recordings/types'
+import { countRouteSteps } from '../recordings/route-graph'
 import { Sheet } from './Sheet'
 import { toast } from './Toast'
 
@@ -58,7 +59,7 @@ export function RouteViewerSheet(props: { recording: RouteRecording | null; db: 
         <div className="route-viewer-head">
           <div className="col grow" style={{ gap: 2, minWidth: 0 }}>
             <div className="route-viewer-name ellipsis">{recording.name}</div>
-            <div className="tiny mute">{recording.nodes.length} 步操作{recording.source === 'imported' ? ' · 导入的记录' : ''}</div>
+            <div className="tiny mute">{countRouteSteps(recording.nodes)} 步操作{recording.source === 'imported' ? ' · 导入的记录' : ''}</div>
           </div>
         </div>
         <div className="btn-row" style={{ marginBottom: 10 }}>
@@ -74,7 +75,7 @@ export function RouteViewerSheet(props: { recording: RouteRecording | null; db: 
           </div>
         )}
         <div className="tiny mute" style={{ marginTop: 10, lineHeight: 1.6 }}>
-          提示：点击「保存图片」可下载 PNG 到本机；在图片上长按也可保存到相册。点击「导出记录文件」得到 <span className="mono">.ygroute.json</span> 文件，其他用户可在首页「录制与展开路线」中导入查看同一张路线图。
+          提示：路线图左上角数字为操作步数（按序号一步步打即可），同调等素材以红色箭头连到召唤怪兽，送墓/代价以「小卡图 + 送墓」批注在导致它的卡旁。点击「保存图片」可下载 PNG 到本机；在图片上长按也可保存到相册。点击「导出记录文件」得到 <span className="mono">.ygroute.json</span> 文件，其他用户可在首页「录制与展开路线」中导入查看同一张路线图。
         </div>
       </div>
     </Sheet>

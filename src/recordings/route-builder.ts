@@ -22,6 +22,17 @@ const REASON_DRAW = 0x2000000
 const REASON_DISCARD = 0x4000
 const REASON_RELEASE = 0x2
 const MATERIAL_MASK = 0x80000 | 0x40000 | 0x200000 | 0x10000000 | 0x100000 | 0x2 // 同调/融合/超量/连接/仪式/解放
+// 不打断挂起素材的引擎噪声事件（阶段切换/连锁处理中间态等）
+const NOISE_EVENTS = new Set([
+  'phase', 'chained', 'chainSolving', 'chainSolved', 'chainEnd', 'chainNegated', 'chainDisabled',
+  'summoned', 'cardTarget', 'cancelTarget', 'becomeTarget', 'cardSelected', 'randomSelected', 'hint',
+  'shuffleDeck', 'shuffleHand', 'shuffleExtra', 'deckTop', 'start', 'retry', 'reloadField', 'missedEffect',
+])
+function sameCardCodes(a: { code: number }[], b: { code: number }[]): boolean {
+  const x = a.map((c) => c.code).sort((p, q) => p - q).join(',')
+  const y = b.map((c) => c.code).sort((p, q) => p - q).join(',')
+  return x === y
+}
 
 export class RouteBuilder {
   private db: CardDatabase
@@ -93,11 +104,21 @@ export class RouteBuilder {
   ingest(events: DuelEvent[]): RouteNode[] {
     const before = this.nodes.length
     for (const ev of events) this.handle(ev)
-    this.flushPendingMats()
     return this.nodes.slice(before)
   }
 
+  /** 结束录制时调用：把仍挂起的素材/祭品送墓事件输出为节点 */
+  finish(): RouteNode[] {
+    this.flushPendingMats()
+    return this.nodes
+  }
+
   private handle(ev: DuelEvent): void {
+    // 引擎可能把「素材送墓」与「召唤」拆在相邻两批事件里：素材挂起等待随后的召唤；
+    // 若中间出现其他有意义的操作（发动效果/抽卡/回合切换等）则先把挂起素材输出，避免误附着到之后的召唤上。
+    if (this.pendingMats.length && ev.type !== 'move' && ev.type !== 'summoning' && !NOISE_EVENTS.has(ev.type)) {
+      this.flushPendingMats()
+    }
     const d = ev.data
     switch (ev.type) {
       case 'turn': {
@@ -145,6 +166,12 @@ export class RouteBuilder {
         }
         const mats = this.takePendingMats()
         const c = this.card(code)
+        // 引擎偶尔重复派发同一只怪兽的召唤事件：连续相同卡牌/相同素材的召唤合并
+        const prevNode = this.nodes[this.nodes.length - 1]
+        if (prevNode && prevNode.kind === kind && prevNode.cards?.[0]?.code === code &&
+            (mats.length === 0 || sameCardCodes(mats, prevNode.materials ?? []))) {
+          return
+        }
         this.push({
           kind, title,
           text: `${this.label(ctrl)} ${title}「${c.name}」（${positionLabel(pos)}）${mats.length ? ` · 素材：${mats.map((m) => `「${m.name}」`).join(' + ')}` : ''}`,
@@ -198,6 +225,7 @@ export class RouteBuilder {
         }
         // 召唤/盖放/放置到场上由 summoning/set 事件记录，避免重复
         if (to.location === 0x04 || to.location === 0x08 || to.location === 0x100) return
+        if (this.pendingMats.length) this.flushPendingMats()
         const c = this.card(code)
         const fromN = locName(from.location)
         const why = reasonText(reason)
