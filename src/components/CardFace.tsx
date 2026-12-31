@@ -68,7 +68,9 @@ function artGlyph(type: number, attribute: number, faceDown: boolean, name: stri
 export function CardFace(props: CardFaceProps) {
   const { db, code, faceDown = false, selectable, activatable, selected, dim, targetable, className = '' } = props
   const [imgFailed, setImgFailed] = useState(false)
-  const resolvedUrl = faceDown ? null : resolveCardImageUrl(db, code)
+  // 里侧盖放的卡同样加载真实卡图，但会在 CSS 中叠加一层半透明黑色暗角（.facedown-veil），
+  // 既保留“盖放”的视觉区别又能大致辨认卡面；无卡图时回退到「里侧表示 / ?」占位卡面。
+  const resolvedUrl = resolveCardImageUrl(db, code)
   // 离线状态下不再请求未加载过的卡图（直接显示占位卡面），避免无意义的失败请求
   const imgUrl = resolvedUrl && shouldRequestCardImage(resolvedUrl) ? resolvedUrl : null
   const showImg = Boolean(imgUrl) && !imgFailed
@@ -84,6 +86,7 @@ export function CardFace(props: CardFaceProps) {
   const cls = [
     'gcard', frameClassFor(type, faceDown),
     showImg ? 'has-img' : '',
+    faceDown && showImg ? 'facedown-veil' : '',
     props.fieldStats ? 'field-stats' : '',
     selectable ? 'selectable' : '', activatable ? 'activatable' : '', selected ? 'selected' : '',
     dim ? 'dim' : '', targetable ? 'targetable' : '',

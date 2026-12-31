@@ -1063,6 +1063,14 @@ async function scenarioG(browser) {
     await waitIdlePrompt(page)
     const defBadge = setCard.locator('[data-testid="defense-badge"]')
     assert((await defBadge.count()) === 1 && (await defBadge.innerText()).includes('守'), '守备表示的盖卡应显示「守」徽标')
+    // 里侧盖放的卡显示真实卡图，并叠加半透明黑色暗角（不再只显示 ?）
+    await setCard.locator('img.gc-img').waitFor({ timeout: 6000 })
+    const veil = await setCard.evaluate((el) => {
+      const after = getComputedStyle(el, '::after')
+      return { cls: el.className, gradient: after.backgroundImage, visibleText: el.querySelector('.gc-art') ? getComputedStyle(el.querySelector('.gc-art')).opacity : '1' }
+    })
+    assert(veil.cls.includes('facedown-veil') && veil.cls.includes('has-img'), `盖卡应带卡图与暗角类：${veil.cls}`)
+    assert(veil.gradient.includes('radial-gradient'), `盖卡应叠加半透明黑色暗角：${veil.gradient.slice(0, 80)}`)
     const defStyle = await setCard.evaluate((el) => { const cs = getComputedStyle(el); return { border: cs.borderColor, shadow: cs.boxShadow } })
     assert(/91, 143, 214|96, 165, 250|59, 130, 246/.test(defStyle.border + defStyle.shadow), `守备表示应有蓝色描边：${JSON.stringify(defStyle)}`)
     await page.waitForTimeout(300)

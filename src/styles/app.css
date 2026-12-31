@@ -358,6 +358,13 @@ ul { margin: 0; padding: 0; list-style: none; }
   overflow: hidden; opacity: 0; pointer-events: none; clip-path: inset(50%);
 }
 .gcard.has-img.exhausted { filter: saturate(0.7) brightness(0.85); }
+/* 里侧盖放的卡：显示卡图并覆盖半透明黑色暗角（中心较淡、四周渐深），无卡图时仍用占位卡面 */
+.gcard.facedown-veil .gc-img { filter: saturate(0.85) brightness(0.95); }
+.gcard.facedown-veil::after {
+  content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none; border-radius: inherit;
+  background: radial-gradient(ellipse at center, rgba(8, 9, 12, 0.24) 0%, rgba(8, 9, 12, 0.52) 56%, rgba(3, 4, 6, 0.9) 100%);
+}
+.gcard .gc-badge, .gcard .gc-field-overlay { z-index: 2; }
 
 /* 场上怪兽叠加层：等级/阶级/连接值徽标（与卡牌上的等级图标同款星徽）+ 攻击力/守备力 */
 .gcard:not(.has-img) .gc-field-overlay { display: none; }

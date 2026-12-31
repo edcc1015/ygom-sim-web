@@ -136,6 +136,8 @@ export function ActionSheet(props: {
   subtitle?: ReactNode
   /** 若提供卡牌 ID，则在面板顶部显示该卡的卡图与信息 */
   cardCode?: number
+  /** 里侧盖放的卡：面板顶部卡图同样覆盖半透明黑色暗角 */
+  faceDown?: boolean
   actions: CardActionItem[]
   emptyText?: string
   onDetail?: () => void
@@ -146,7 +148,7 @@ export function ActionSheet(props: {
     <Sheet open={props.open} title={props.title} onClose={props.onClose}>
       {props.cardCode && db ? (
         <div className="as-card-row">
-          <div className="as-card-face"><CardFace db={db} code={props.cardCode} /></div>
+          <div className="as-card-face"><CardFace db={db} code={props.cardCode} faceDown={props.faceDown} /></div>
           <div className="col grow" style={{ gap: 4, minWidth: 0 }}>
             <div className="as-card-name">{db.name(props.cardCode)}</div>
             {props.subtitle && <div className="small muted">{props.subtitle}</div>}

@@ -1392,6 +1392,7 @@ export function DuelPage() {
       <ActionSheet
         open={Boolean(actionInst) && !ended && (!isLandscape || !actionAnchor || mdMenuOpen)}
         cardCode={actionInst?.code}
+        faceDown={Boolean(actionInst && isFaceDownOnField(actionInst))}
         title={actionInst ? `「${db.name(actionInst.code)}」` : ''}
         subtitle={actionInst ? `${cardTypeLabel(actionInst.type || (db.get(actionInst.code)?.type ?? 0))} · ${locShort(actionInst.location)}${actionInst.location === OcgLocation.MZONE || actionInst.location === OcgLocation.SZONE ? ` ${actionInst.sequence + 1}` : ''}${actionInst.overlayCount ? ` · 超量素材 ${actionInst.overlayCount}` : ''}` : ''}
         actions={actionInst ? (mdMenuOpen ? popoverEffectActs.map((a) => ({ ...a, onSelect: () => { setMdMenuOpen(false); a.onSelect() } })) : isLandscape && actionAnchor ? popoverActions : actionsFor(actionInst)) : []}
