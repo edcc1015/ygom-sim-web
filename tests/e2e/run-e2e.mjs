@@ -1163,6 +1163,72 @@ async function scenarioG(browser) {
   await ctx.close()
 }
 
+// ============================ 场景 H：手牌直接特殊召唤的怪兽带荧光粒子特效 ============================
+async function scenarioH(browser) {
+  console.log('\n[场景 H] 手牌可特殊召唤的怪兽（废品前锋）显示可发动荧光粒子 → 操作面板直接特殊召唤')
+  const { ctx, page } = await newPage(browser, { width: 390, height: 844 })
+  await page.goto(baseUrl + '/#/practice', { waitUntil: 'domcontentloaded' })
+  await step('配置：示例卡组 + 初始手牌 1 张自定义起手（废品前锋），开始决斗', async () => {
+    await page.locator('.card-box .btn', { hasText: '选择卡牌' }).first().waitFor({ timeout: 12000 })
+    await page.waitForTimeout(500)
+    await page.locator('select.select').nth(0).selectOption({ label: '示例卡组 · 融合/同调/超量/连接（主 40 / 额外 6）' })
+    const handRow = page.locator('.row.between', { hasText: '初始手牌张数' })
+    for (let i = 0; i < 4; i++) { await handRow.locator('.stepper button').first().click(); await page.waitForTimeout(80) }
+    await addCustomCards(page, [56410040]) // 废品前锋：自己场上没有怪兽的场合可以从手卡特殊召唤
+    await page.locator('.page-footer .btn.primary').click()
+    await page.locator('.duel-page').waitFor({ timeout: 40000 })
+    await page.locator('.duel-hand-card').first().waitFor({ timeout: 15000 })
+    await waitIdlePrompt(page)
+    assert((await page.locator('.duel-hand-card').count()) === 1, '起手应为 1 张')
+  })
+  await step('手牌中的废品前锋带可发动荧光粒子与呼吸光晕 → 操作面板「特殊召唤 废品前锋」→ 特殊召唤到场上', async () => {
+    const card = page.locator('.duel-hand-card .gcard.activatable', { hasText: '废品前锋' }).first()
+    await card.waitFor({ timeout: 5000 })
+    const auraInfo = await card.evaluate((el) => {
+      const aura = el.parentElement?.querySelector('.gc-aura')
+      const mote = aura?.querySelector('i')
+      const moteCs = mote ? getComputedStyle(mote) : null
+      const cardCs = getComputedStyle(el)
+      return { motes: aura ? aura.querySelectorAll('i').length : 0, moteAnim: moteCs?.animationName ?? '', cardAnim: cardCs.animationName, outline: cardCs.outlineColor }
+    })
+    assert(auraInfo.motes >= 8 && auraInfo.moteAnim.includes('aura-mote') && auraInfo.cardAnim.includes('activatable-pulse'), `手牌可特殊召唤的怪兽应带荧光粒子特效：${JSON.stringify(auraInfo)}`)
+    await page.waitForTimeout(250)
+    await shot(page, '26-hand-special-summon-glow-390x844')
+    await card.click()
+    const btn = page.locator('.sheet .btn', { hasText: '特殊召唤 废品前锋' }).first()
+    await btn.waitFor({ timeout: 4000 })
+    await page.waitForTimeout(250)
+    await shot(page, '26b-hand-special-summon-action-390x844')
+    await btn.click()
+    const tried = new Set()
+    for (let i = 0; i < 24; i++) {
+      if (await page.locator('.duel-cell .gcard', { hasText: '废品前锋' }).count()) break
+      const popup = page.locator('[data-testid="chain-popup"]')
+      if (await popup.count()) {
+        const decline = popup.locator('[data-testid="chain-decline-btn"]')
+        if (await decline.count()) { await decline.first().click(); await page.waitForTimeout(380); continue }
+      }
+      const panel = page.locator('.pick-panel')
+      const posAtk = panel.locator('.pick-item', { hasText: '表侧攻击表示' })
+      if (await posAtk.count() && !tried.has('pos')) { tried.add('pos'); await posAtk.first().click(); await page.waitForTimeout(380); continue }
+      const confirmBtn = panel.locator('.btn.primary', { hasText: '确认选择' })
+      if (await confirmBtn.count() && await confirmBtn.first().isEnabled() && !tried.has('confirm')) { tried.add('confirm'); await confirmBtn.first().click(); await page.waitForTimeout(380); continue }
+      const hl = page.locator('.duel-cell.highlight').first()
+      if (await hl.count() && !tried.has('place')) { tried.add('place'); await hl.click(); await page.waitForTimeout(380); continue }
+      await page.waitForTimeout(300)
+    }
+    await page.locator('.duel-cell .gcard', { hasText: '废品前锋' }).first().waitFor({ timeout: 6000 })
+    await waitIdlePrompt(page)
+    const log = await openLogText(page)
+    assert(log.includes('废品前锋') && log.includes('特殊召唤'), '日志应记录废品前锋的特殊召唤')
+    await page.waitForTimeout(300)
+    await shot(page, '26c-hand-special-summon-field-390x844')
+    assert(page.__errors.length === 0, `脚本错误：${page.__errors.join(' | ')}`)
+    return '手牌废品前锋带荧光粒子特效并成功特殊召唤到场上'
+  })
+  await ctx.close()
+}
+
 // ============================ 主入口 ============================
 let preview = null
 let browser = null
@@ -1174,7 +1240,7 @@ try {
   browser = await chromium.launch({ executablePath: exe, args: ['--no-sandbox', '--disable-dev-shm-usage', '--autoplay-policy=no-user-gesture-required'] })
   console.log('测试地址：', baseUrl)
   const only = process.env.E2E_ONLY ? process.env.E2E_ONLY.toUpperCase().split(',') : null
-  for (const sc of [scenarioA, scenarioB, scenarioC, scenarioD, scenarioE, scenarioF, scenarioG]) {
+  for (const sc of [scenarioA, scenarioB, scenarioC, scenarioD, scenarioE, scenarioF, scenarioG, scenarioH]) {
     if (only && !only.includes(sc.name.slice(-1).toUpperCase())) continue
     try {
       await sc(browser)

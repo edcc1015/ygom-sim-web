@@ -178,7 +178,8 @@ export function DuelPage() {
         const iMs = anyIdx(prompt.monsterSets)
         const iSs = anyIdx(prompt.spellSets)
         const iAct = anyIdx(prompt.activates)
-        return { activatable: iAct >= 0, selectable: iSum >= 0 || iSp >= 0 || iPos >= 0 || iMs >= 0 || iSs >= 0, selected: false }
+        // 手牌/场上可特殊召唤的怪兽（多为自身效果直接特召，如废品前锋、电子龙等）同样带可发动的荧光粒子特效
+        return { activatable: iAct >= 0 || iSp >= 0, selectable: iSum >= 0 || iPos >= 0 || iMs >= 0 || iSs >= 0, selected: false }
       }
       case 'battle': {
         const iAct = anyIdx(prompt.chains)
