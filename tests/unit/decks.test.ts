@@ -689,6 +689,19 @@ describe('checkDeck - custom', () => {
 // ---------------------------------------------------------------------------
 
 describe('deck-utils', () => {
+  it('每份卡组保存自己的检查模式与禁限卡表，创建/复制时保留', () => {
+    const deck = createDeck({ name: 'MD 卡组', main: [BEWD], legalityMode: 'standard', lflistId: 'MasterDuel' })
+    expect(deck.legalityMode).toBe('standard')
+    expect(deck.lflistId).toBe('MasterDuel')
+    const dup = duplicateDeck(deck)
+    expect(dup.legalityMode).toBe('standard')
+    expect(dup.lflistId).toBe('MasterDuel')
+    // 未指定时不写入可选字段（旧卡组与旧备份保持不变）
+    const plain = createDeck({ name: '旧卡组' })
+    expect('legalityMode' in plain).toBe(false)
+    expect('lflistId' in plain).toBe(false)
+  })
+
   it('createDeck / renameDeck / duplicateDeck / touchDeck / deckSummary', () => {
     const deck = createDeck({ name: '初始', main: [BEWD, BEWD] })
     expect(typeof deck.id).toBe('string')

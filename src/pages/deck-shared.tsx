@@ -7,6 +7,7 @@ import { Modal, Sheet } from '../components/Sheet'
 import { toast } from '../components/Toast'
 import type { DeckSection } from '../decks/deck-utils'
 import type { Deck, LegalityMode, Lflist } from '../decks/types'
+import { getLflist } from '../decks/lflist'
 import { MAX_YDK_BYTES, parseDeckText, parseYdk, type ParsedDeckText } from '../decks/ydk'
 import { isYdkeCode, parseYdke, YDKE_PREFIX } from '../decks/ydke'
 
@@ -130,6 +131,22 @@ export function maxCopiesLabel(mode: LegalityMode, unlimitedMaxCopies: number): 
 export function pickOcgLflist(lflists: readonly Lflist[]): Lflist | null {
   if (!lflists.length) return null
   return lflists.find((l) => /ocg/i.test(l.name) || /ocg/i.test(l.id)) ?? lflists[0]
+}
+
+/**
+ * 解析某份卡组保存的合法性检查配置（无保存值时回退「标准构筑 + OCG 禁限卡表」）。
+ * 卡组列表与编辑器共用同一套解析规则，保证合规状态与使用的卡表一致。
+ */
+export function resolveDeckLegality(
+  deck: Pick<Deck, 'legalityMode' | 'lflistId'>,
+  lflists: readonly Lflist[],
+): { mode: LegalityMode; lflist: Lflist | null; label: string } {
+  const mode: LegalityMode = deck.legalityMode ?? 'standard'
+  const lflist = mode === 'standard' ? (getLflist(lflists, deck.lflistId) ?? pickOcgLflist(lflists)) : null
+  const label = mode === 'standard'
+    ? (lflist ? `${lflist.name} · ${lflist.date}` : '未选择禁限卡表')
+    : (MODE_LABELS[mode] ?? mode)
+  return { mode, lflist, label }
 }
 
 /** 生成安全的导出文件名（移除路径分隔符等非法字符） */

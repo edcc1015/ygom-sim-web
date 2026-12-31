@@ -11,6 +11,10 @@ export interface Deck {
   extra: number[]
   /** 副卡组 */
   side: number[]
+  /** 该卡组保存的合法性检查模式（缺省按 standard 处理） */
+  legalityMode?: LegalityMode
+  /** 该卡组标准构筑使用的禁限卡表 ID（如 OCG / MasterDuel；缺省回退 OCG） */
+  lflistId?: string | null
   createdAt: number
   updatedAt: number
 }

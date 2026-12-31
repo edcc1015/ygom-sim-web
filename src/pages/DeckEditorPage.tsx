@@ -259,8 +259,8 @@ export function DeckEditorPage(props: { deckId: string }) {
 
   const [legalityMode, setLegalityMode] = useState<LegalityMode>('standard')
   const [lflistId, setLflistId] = useState('')
-  const [legalityReady, setLegalityReady] = useState(false)
   const [legalityOpen, setLegalityOpen] = useState(false)
+  const legalityInitForRef = useRef<string | null>(null)
 
   const [menuOpen, setMenuOpen] = useState(false)
   const [menuView, setMenuView] = useState<'main' | 'sort'>('main')
@@ -380,34 +380,54 @@ export function DeckEditorPage(props: { deckId: string }) {
     }
   }, [enqueueSave, flushSave])
 
-  // 恢复上次选择的合法性检查模式 / 禁限卡表
-  useEffect(() => {
-    let cancelled = false
-    void (async () => {
-      try {
-        const saved = await settingsRepo.getSetting<{ mode?: string; lflistId?: string } | null>(DECK_EDITOR_LEGALITY_KEY, null)
-        if (cancelled) return
-        if (saved && (saved.mode === 'standard' || saved.mode === 'unlimited' || saved.mode === 'custom')) setLegalityMode(saved.mode)
-        if (saved && typeof saved.lflistId === 'string' && saved.lflistId) setLflistId(saved.lflistId)
-      } catch {
-        // 忽略读取失败，使用默认值
-      }
-      if (!cancelled) setLegalityReady(true)
-    })()
-    return () => { cancelled = true }
-  }, [])
-
   const effectiveLflistId = useMemo(() => {
     if (lflistId && lflists.some((l) => l.id === lflistId)) return lflistId
-    // 默认与卡组管理列表保持一致：优先 OCG 卡表，其次第一个
+    // 默认标准构筑 + OCG 卡表（与卡组列表的回退规则一致）
     return pickOcgLflist(lflists)?.id ?? ''
   }, [lflistId, lflists])
 
-  // 持久化合法性模式 / 卡表选择（等恢复完成后再写入，避免覆盖已保存的值）
+  // 初始化该卡组保存的合法性检查模式 / 禁限卡表；
+  // 旧卡组若没有保存过，则沿用一次旧的全局设置（若有）并写回卡组，从此每份卡组独立记忆自己的选择。
   useEffect(() => {
-    if (!legalityReady) return
-    void settingsRepo.setSetting(DECK_EDITOR_LEGALITY_KEY, { mode: legalityMode, lflistId: effectiveLflistId }).catch(() => undefined)
-  }, [legalityReady, legalityMode, effectiveLflistId])
+    if (!deck || !lflists.length) return
+    if (legalityInitForRef.current === deck.id) return
+    legalityInitForRef.current = deck.id
+    if (deck.legalityMode !== undefined || deck.lflistId !== undefined) {
+      setLegalityMode(deck.legalityMode ?? 'standard')
+      setLflistId(deck.lflistId ?? '')
+      return
+    }
+    let cancelled = false
+    void (async () => {
+      let saved: { mode?: string; lflistId?: string } | null = null
+      try {
+        saved = await settingsRepo.getSetting<{ mode?: string; lflistId?: string } | null>(DECK_EDITOR_LEGALITY_KEY, null)
+      } catch {
+        // 忽略读取失败，使用默认值
+      }
+      if (cancelled) return
+      const mode: LegalityMode = saved && (saved.mode === 'standard' || saved.mode === 'unlimited' || saved.mode === 'custom')
+        ? saved.mode : 'standard'
+      const wanted = saved && typeof saved.lflistId === 'string' && saved.lflistId ? saved.lflistId : ''
+      const resolvedId = wanted && lflists.some((l) => l.id === wanted) ? wanted : (pickOcgLflist(lflists)?.id ?? '')
+      setLegalityMode(mode)
+      setLflistId(resolvedId)
+      const cur = deckRef.current
+      if (cur && cur.id === deck.id && !removedRef.current) {
+        commitDeck({ ...cur, legalityMode: mode, lflistId: resolvedId })
+      }
+    })()
+    return () => { cancelled = true }
+  }, [deck, lflists, commitDeck])
+
+  const applyDeckLegality = useCallback((nextMode: LegalityMode, nextLflistId: string) => {
+    setLegalityMode(nextMode)
+    setLflistId(nextLflistId)
+    const cur = deckRef.current
+    if (cur && !removedRef.current) {
+      commitDeck({ ...cur, legalityMode: nextMode, lflistId: nextLflistId || null })
+    }
+  }, [commitDeck])
 
   // 搜索输入防抖
   useEffect(() => {
@@ -686,6 +706,9 @@ export function DeckEditorPage(props: { deckId: string }) {
         aria-label="查看合法性检查"
         onClick={() => setLegalityOpen(true)}
       >{legalityOk ? '合规' : `不合规 · ${legalityErrors} 项问题`}</button>
+      <span className="chip" data-testid="legality-lflist-chip">
+        {legalityMode === 'standard' && standardLflist ? `${standardLflist.name} · ${standardLflist.date}` : MODE_LABELS[legalityMode]}
+      </span>
     </div>
   )
 
@@ -1001,7 +1024,7 @@ export function DeckEditorPage(props: { deckId: string }) {
                   data-testid={`legality-mode-${m}`}
                   className={legalityMode === m ? 'active' : ''}
                   aria-pressed={legalityMode === m}
-                  onClick={() => setLegalityMode(m)}
+                  onClick={() => applyDeckLegality(m, effectiveLflistId || (pickOcgLflist(lflists)?.id ?? ''))}
                 >{MODE_LABELS[m]}</button>
               ))}
             </div>
@@ -1013,7 +1036,7 @@ export function DeckEditorPage(props: { deckId: string }) {
                   className="select"
                   data-testid="legality-lflist-select"
                   value={effectiveLflistId}
-                  onChange={(e) => setLflistId(e.target.value)}
+                  onChange={(e) => applyDeckLegality(legalityMode, e.target.value)}
                 >
                   {lflists.map((l) => <option key={l.id} value={l.id}>{l.name} · {l.date}</option>)}
                   {lflists.length === 0 && <option value="">（暂无禁限卡表数据）</option>}

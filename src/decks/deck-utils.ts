@@ -57,6 +57,8 @@ export function createDeck(partial?: Partial<Deck>): Deck {
     main: [...(partial?.main ?? [])],
     extra: [...(partial?.extra ?? [])],
     side: [...(partial?.side ?? [])],
+    ...(partial?.legalityMode !== undefined ? { legalityMode: partial.legalityMode } : {}),
+    ...(partial?.lflistId !== undefined ? { lflistId: partial.lflistId } : {}),
     createdAt: partial?.createdAt ?? now,
     updatedAt: partial?.updatedAt ?? now,
   }

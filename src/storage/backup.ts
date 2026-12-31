@@ -132,6 +132,10 @@ function validateDeck(raw: unknown, index: number): { ok: true; deck: Deck } | {
     ? raw.coverCode : 0
   const createdAt = isNonNegativeFinite(raw.createdAt) ? raw.createdAt : now
   const updatedAt = isNonNegativeFinite(raw.updatedAt) ? raw.updatedAt : createdAt
+  const legalityMode = raw.legalityMode === 'standard' || raw.legalityMode === 'unlimited' || raw.legalityMode === 'custom'
+    ? raw.legalityMode : undefined
+  const lflistId = typeof raw.lflistId === 'string' && raw.lflistId.trim().length > 0
+    ? raw.lflistId.trim() : (raw.lflistId === null ? null : undefined)
 
   return {
     ok: true,
@@ -142,6 +146,8 @@ function validateDeck(raw: unknown, index: number): { ok: true; deck: Deck } | {
       main: lists.main,
       extra: lists.extra,
       side: lists.side,
+      ...(legalityMode !== undefined ? { legalityMode } : {}),
+      ...(lflistId !== undefined ? { lflistId } : {}),
       createdAt,
       updatedAt,
     },

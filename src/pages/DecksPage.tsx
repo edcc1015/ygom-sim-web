@@ -12,7 +12,7 @@ import {
   DeckImportSheet,
   RenameModal,
   formatUpdatedAt,
-  pickOcgLflist,
+  resolveDeckLegality,
 } from './deck-shared'
 import '../styles/deck-pages.css'
 
@@ -25,6 +25,7 @@ export function DecksPage() {
   const lflists = useAppStore((s) => s.lflists)
   const decks = useDecksStore((s) => s.decks)
   const loaded = useDecksStore((s) => s.loaded)
+  const unlimitedMaxCopies = useAppStore((s) => s.settings.unlimitedMaxCopies)
   const loadError = useDecksStore((s) => s.error)
 
   const [menuDeck, setMenuDeck] = useState<Deck | null>(null)
@@ -37,16 +38,21 @@ export function DecksPage() {
     void useDecksStore.getState().load()
   }, [])
 
-  // 列表页统一按「标准构筑 + OCG 禁限卡表」给出合规提示
-  const ocgLflist = useMemo(() => pickOcgLflist(lflists), [lflists])
+  // 列表页按每份卡组自己保存的检查模式与禁限卡表检查（旧卡组默认标准构筑 + OCG）
   const legality = useMemo(() => {
-    const map = new Map<string, boolean>()
+    const map = new Map<string, { ok: boolean; label: string }>()
     if (!db) return map
     for (const d of decks) {
-      map.set(d.id, checkDeck(d, db, { mode: 'standard', lflist: ocgLflist }).ok)
+      const resolved = resolveDeckLegality(d, lflists)
+      const ok = checkDeck(d, db, {
+        mode: resolved.mode,
+        lflist: resolved.lflist,
+        maxSameName: resolved.mode === 'unlimited' ? unlimitedMaxCopies : undefined,
+      }).ok
+      map.set(d.id, { ok, label: resolved.label })
     }
     return map
-  }, [decks, db, ocgLflist])
+  }, [decks, db, lflists, unlimitedMaxCopies])
 
   const handleNew = async () => {
     try {
@@ -143,7 +149,8 @@ export function DecksPage() {
             </div>
             <div className="list">
               {decks.map((d) => {
-                const ok = legality.get(d.id) ?? false
+                const info = legality.get(d.id) ?? { ok: false, label: '' }
+                const ok = info.ok
                 return (
                   <div key={d.id} className="list-row deck-list-row">
                     <button
@@ -160,8 +167,13 @@ export function DecksPage() {
                       <span className="meta" style={{ whiteSpace: 'normal', lineHeight: 1.4 }}>
                         主卡组 {d.main.length} · 额外 {d.extra.length} · 副卡组 {d.side.length} · 更新于 {formatUpdatedAt(d.updatedAt)}
                       </span>
-                      <span className={`chip ${ok ? 'green' : 'red'}`} style={{ alignSelf: 'flex-start', padding: '1px 8px', fontSize: 11 }}>
-                        {ok ? '合规' : '不合规'}
+                      <span style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignSelf: 'flex-start' }}>
+                        <span className={`chip ${ok ? 'green' : 'red'}`} style={{ padding: '1px 8px', fontSize: 11 }}>
+                          {ok ? '合规' : '不合规'}
+                        </span>
+                        <span className="chip" data-testid="deck-lflist-chip" style={{ padding: '1px 8px', fontSize: 11 }}>
+                          {info.label}
+                        </span>
                       </span>
                     </button>
                     <button
@@ -176,7 +188,7 @@ export function DecksPage() {
               })}
             </div>
             <div className="tiny mute" style={{ marginTop: 10, padding: '0 2px' }}>
-              合规状态按「标准构筑 + OCG 禁限卡表」检查；进入卡组编辑器可切换检查模式并查看具体问题。
+              合规状态按各卡组自己保存的检查模式与禁限卡表检查（未设置时默认「标准构筑 + OCG」）；旁边显示该卡组使用的禁限卡表，进入卡组编辑器可切换并查看具体问题。
             </div>
           </>
         )}

@@ -442,6 +442,25 @@ describe('backup：validateBackup', () => {
     expect(res.backup.settings).toEqual({ settings: { language: 'zh-CN', volume: 0 }, recentDecks: ['deck-1'] })
   })
 
+  it('校验并保留卡组保存的检查模式与禁限卡表字段（非法值丢弃）', () => {
+    const res = validateBackup({
+      format: BACKUP_FORMAT,
+      version: BACKUP_VERSION,
+      exportedAt: '2025-01-01T00:00:00.000Z',
+      decks: [
+        { id: 'md', name: 'MD 卡组', main: [1], extra: [], side: [], legalityMode: 'standard', lflistId: 'MasterDuel' },
+        { id: 'bad', name: '非法模式', main: [1], extra: [], side: [], legalityMode: 'weird', lflistId: 123 },
+      ],
+      records: [],
+      settings: {},
+    })
+    expect(res.ok).toBe(true)
+    if (!res.ok) return
+    expect(res.backup.decks[0]).toMatchObject({ legalityMode: 'standard', lflistId: 'MasterDuel' })
+    expect('legalityMode' in res.backup.decks[1]).toBe(false)
+    expect('lflistId' in res.backup.decks[1]).toBe(false)
+  })
+
   it('接受仅含必要字段的卡组/记录，并补齐默认值', () => {
     const res = validateBackup({
       format: BACKUP_FORMAT,
