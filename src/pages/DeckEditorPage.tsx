@@ -1,5 +1,6 @@
 import { Icon } from '../components/Icon'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useMediaQuery } from '../hooks/useMediaQuery'
 import { useAppStore } from '../app/app-store'
 import { navigate } from '../app/router'
 import { CardDetailSheet } from '../components/CardDetailSheet'
@@ -50,6 +51,9 @@ import {
   searchResultSubLine,
 } from './deck-shared'
 import '../styles/deck-pages.css'
+
+// 宽屏横屏（两栏编辑器：左侧卡组、右侧搜索）断点，与 landscape.css 的媒体查询一致
+const EDITOR_WIDE_QUERY = '(orientation: landscape) and (min-width: 1000px)'
 
 type Tab = DeckSection | 'search'
 type KindKey = 'monster' | 'spell' | 'trap'
@@ -245,6 +249,7 @@ export function DeckEditorPage(props: { deckId: string }) {
   const lflists = useAppStore((s) => s.lflists)
   const unlimitedMaxCopies = useAppStore((s) => s.settings.unlimitedMaxCopies)
   const loaded = useDecksStore((s) => s.loaded)
+  const wide = useMediaQuery(EDITOR_WIDE_QUERY)
 
   const [deck, setDeck] = useState<Deck | null>(() => useDecksStore.getState().getDeck(deckId) ?? null)
   const [missing, setMissing] = useState(false)
@@ -271,6 +276,7 @@ export function DeckEditorPage(props: { deckId: string }) {
   const [sort, setSort] = useState<CardSort>('code')
   const [filterState, setFilterState] = useState<FilterState>(emptyFilterState)
   const [filterOpen, setFilterOpen] = useState(false)
+  const searchInputRef = useRef<HTMLInputElement>(null)
 
   // ---- 自动保存 ----
   const deckRef = useRef<Deck | null>(deck)
@@ -487,7 +493,17 @@ export function DeckEditorPage(props: { deckId: string }) {
   const saveLabel = saveStatus === 'saved' ? '已自动保存' : saveStatus === 'error' ? '保存失败（可在菜单中重试）' : '保存中…'
   const legalityOk = report?.ok ?? false
   const legalityErrors = report?.errors.length ?? 0
-  const rowGroups = tab === 'search' ? [] : groupSection(deck[tab])
+  // 宽屏两栏下左侧始终是分节列表（'search' 只是窄屏/竖屏的切换标签）；'search' 状态下回退到主卡组
+  const listTab: DeckSection = tab === 'search' ? 'main' : tab
+  const rowGroups = groupSection(deck[listTab])
+  // 窄屏切到「添加卡牌」标签页；宽屏搜索面板常驻，点击仅聚焦搜索框
+  const focusSearch = () => {
+    if (!wide) {
+      setTab('search')
+      return
+    }
+    searchInputRef.current?.focus()
+  }
 
   const handleBack = async () => {
     await flushSave()
@@ -658,8 +674,215 @@ export function DeckEditorPage(props: { deckId: string }) {
     commitDeck(res.deck)
   }
 
+  const statsBar = (
+    <div className="deck-stats deck-stats-wrap">
+      <span className="chip">主卡组 {deck.main.length}/40–60</span>
+      <span className="chip">额外 {deck.extra.length}/15</span>
+      <span className="chip">副卡组 {deck.side.length}/15</span>
+      <button
+        type="button"
+        className={`chip chip-btn ${legalityOk ? 'green' : 'red'}`}
+        data-testid="legality-chip"
+        aria-label="查看合法性检查"
+        onClick={() => setLegalityOpen(true)}
+      >{legalityOk ? '合规' : `不合规 · ${legalityErrors} 项问题`}</button>
+    </div>
+  )
+
+  // 标签高亮：窄屏跟随 tab（含「添加卡牌」），宽屏始终高亮当前分节
+  const uiTab: Tab = wide ? listTab : tab
+  const tabsBar = (
+    <div className="tabs deck-tabs" role="tablist" aria-label="卡组分节">
+      <button
+        type="button" role="tab" aria-selected={uiTab === 'main'} className={uiTab === 'main' ? 'active' : ''}
+        data-testid="tab-main" onClick={() => setTab('main')}
+      >主卡组<span className="badge">{deck.main.length}</span></button>
+      <button
+        type="button" role="tab" aria-selected={uiTab === 'extra'} className={uiTab === 'extra' ? 'active' : ''}
+        data-testid="tab-extra" onClick={() => setTab('extra')}
+      >额外卡组<span className="badge">{deck.extra.length}</span></button>
+      <button
+        type="button" role="tab" aria-selected={uiTab === 'side'} className={uiTab === 'side' ? 'active' : ''}
+        data-testid="tab-side" onClick={() => setTab('side')}
+      >副卡组<span className="badge">{deck.side.length}</span></button>
+      <button
+        type="button" role="tab" aria-selected={uiTab === 'search'} className={uiTab === 'search' ? 'active' : ''}
+        data-testid="tab-search" onClick={focusSearch}
+      >添加卡牌</button>
+    </div>
+  )
+
+  const searchPanel = (
+    <div className="search-panel">
+      <div className="search-bar">
+        <input
+          ref={searchInputRef}
+          className="input grow"
+          data-testid="search-input"
+          type="search"
+          inputMode="search"
+          enterKeyHint="search"
+          autoComplete="off"
+          placeholder="搜索中文卡名 / 英文卡名 / 卡密"
+          aria-label="搜索卡牌"
+          value={queryInput}
+          onChange={(e) => setQueryInput(e.target.value)}
+        />
+        <button
+          type="button"
+          className="btn sm"
+          data-testid="filter-btn"
+          style={{ flex: 'none', gap: 4 }}
+          onClick={() => setFilterOpen(true)}
+        >筛选{activeFilterCount > 0 && <span className="badge">{activeFilterCount}</span>}</button>
+        <select
+          className="select"
+          data-testid="sort-select"
+          aria-label="排序方式"
+          value={sort}
+          onChange={(e) => setSort(e.target.value as CardSort)}
+          style={{ width: 'auto', flex: 'none', minHeight: 42, padding: '0 28px 0 8px', fontSize: 12.5 }}
+        >
+          {SORT_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.zh}</option>)}
+        </select>
+      </div>
+      <div className="row between" style={{ padding: '6px 12px', gap: 8, flex: 'none' }}>
+        <span className="tiny mute ellipsis">
+          {results.total > SEARCH_LIMIT ? `共 ${results.total} 条，显示前 ${SEARCH_LIMIT} 条` : `共 ${results.total} 条`}
+          {activeFilterCount > 0 ? ` · 已启用 ${activeFilterCount} 项筛选` : ''}
+        </span>
+        {activeFilterCount > 0 && (
+          <button
+            type="button"
+            className="btn xs ghost"
+            style={{ flex: 'none' }}
+            onClick={() => setFilterState(emptyFilterState())}
+          >清除筛选</button>
+        )}
+      </div>
+      <VirtualList
+        className="search-results"
+        items={results.codes}
+        rowHeight={68}
+        resetKey={resetKey}
+        empty={
+          <div className="empty">
+            <div className="big"><Icon name="search" size={32} /></div>
+            <div>没有找到匹配的卡牌</div>
+            <div className="tiny mute">试试更换关键词或清除部分筛选条件</div>
+          </div>
+        }
+        renderRow={(code) => {
+          const card = db.get(code)
+          const type = card?.type ?? 0
+          const cnt = deckCounts.get(code) ?? 0
+          const name = db.name(code)
+          return (
+            <div key={code} className="result-row deck-result-row">
+              <button
+                type="button"
+                className="deck-result-main"
+                data-testid="search-result-row"
+                aria-label={`将 ${name} 加入卡组`}
+                onClick={() => handleAdd(code)}
+              >
+                <div className="mini"><CardFace db={db} code={code} /></div>
+                <TypeDot type={type} />
+                <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
+                  <div className="row" style={{ gap: 6, minWidth: 0 }}>
+                    <span className="ellipsis" style={{ fontWeight: 700, fontSize: 13.5, flex: 1, minWidth: 0 }}>{name}</span>
+                    {cnt > 0 && (
+                      <span className="chip gold" style={{ padding: '0 6px', fontSize: 10.5, lineHeight: '17px', flex: 'none' }}>卡组中 {cnt}</span>
+                    )}
+                  </div>
+                  <div className="ellipsis small muted">{searchResultSubLine(db, code)}</div>
+                </div>
+              </button>
+              <button
+                type="button"
+                className="btn ghost icon sm deck-result-info"
+                data-testid="card-info-btn"
+                aria-label={`${name} 的卡牌详情`}
+                onClick={() => setDetailCode(code)}
+              ><Icon name="info" size={16} /></button>
+              <button
+                type="button"
+                className="add-btn"
+                data-testid="add-card-btn"
+                aria-label={`将 ${name} 加入卡组`}
+                onClick={() => handleAdd(code)}
+              ><Icon name="plus" size={16} /></button>
+            </div>
+          )
+        }}
+      />
+    </div>
+  )
+
+  const deckBody = (
+    <div className="page-body">
+      <div className="row between" style={{ marginBottom: 8, gap: 8 }}>
+        <div className="small muted ellipsis">
+          {SECTION_LABELS[listTab]} · {deck[listTab].length} 张 · 同名卡上限 {maxCopiesLabel(legalityMode, unlimitedMaxCopies)}
+        </div>
+        <button type="button" className="btn xs" style={{ flex: 'none' }} onClick={focusSearch}><Icon name="plus" size={16} />添加卡牌</button>
+      </div>
+      {rowGroups.length === 0 ? (
+        <div className="empty">
+          <div className="big"><Icon name={listTab === 'main' ? 'cards' : listTab === 'extra' ? 'layers' : 'package'} size={32} /></div>
+          <div>{EMPTY_HINTS[listTab]}</div>
+          <button type="button" className="btn primary" onClick={focusSearch}>去「添加卡牌」</button>
+        </div>
+      ) : (
+        <div className="col deck-row-list" style={{ gap: 8 }}>
+          {rowGroups.map((g) => (
+            <div key={g.code} className="deck-card-row" data-testid="deck-card-row" data-code={g.code}>
+              <div className="thumb"><CardFace db={db} code={g.code} /></div>
+              <button
+                type="button"
+                onClick={() => setDetailCode(g.code)}
+                aria-label={`查看 ${db.name(g.code)} 详情`}
+                style={{
+                  flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 2,
+                  padding: '2px 0', background: 'transparent', border: 0, color: 'inherit', textAlign: 'left', borderRadius: 6,
+                }}
+              >
+                <span className="name">{db.name(g.code)}</span>
+                <span
+                  className="sub"
+                  style={{ whiteSpace: 'normal', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}
+                >{cardSubLine(db, g.code, g.count)}</span>
+              </button>
+              <div className="ops">
+                <button
+                  type="button"
+                  data-testid="count-minus"
+                  aria-label={`减少一张 ${db.name(g.code)}`}
+                  onClick={() => changeCount(g.code, listTab, -1)}
+                ><Icon name="minus" size={16} /></button>
+                <span className="cnt">{g.count}</span>
+                <button
+                  type="button"
+                  data-testid="count-plus"
+                  aria-label={`增加一张 ${db.name(g.code)}`}
+                  onClick={() => changeCount(g.code, listTab, 1)}
+                ><Icon name="plus" size={16} /></button>
+                <button
+                  type="button"
+                  data-testid="row-more"
+                  aria-label={`${db.name(g.code)} 的更多操作`}
+                  onClick={() => setRowMenu({ code: g.code, section: listTab })}
+                ><Icon name="more" size={16} /></button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+
   return (
-    <div className="page">
+    <div className="page page-editor">
       <div className="page-header">
         <button type="button" className="btn ghost icon" aria-label="返回卡组管理" onClick={() => { void handleBack() }}><Icon name="chevron-left" size={18} /></button>
         <button
@@ -693,202 +916,23 @@ export function DeckEditorPage(props: { deckId: string }) {
         ><Icon name="menu" size={18} /></button>
       </div>
 
-      <div className="deck-stats deck-stats-wrap">
-        <span className="chip">主卡组 {deck.main.length}/40–60</span>
-        <span className="chip">额外 {deck.extra.length}/15</span>
-        <span className="chip">副卡组 {deck.side.length}/15</span>
-        <button
-          type="button"
-          className={`chip chip-btn ${legalityOk ? 'green' : 'red'}`}
-          data-testid="legality-chip"
-          aria-label="查看合法性检查"
-          onClick={() => setLegalityOpen(true)}
-        >{legalityOk ? '合规' : `不合规 · ${legalityErrors} 项问题`}</button>
-      </div>
-
-      <div className="tabs deck-tabs" role="tablist" aria-label="卡组分节">
-        <button
-          type="button" role="tab" aria-selected={tab === 'main'} className={tab === 'main' ? 'active' : ''}
-          data-testid="tab-main" onClick={() => setTab('main')}
-        >主卡组<span className="badge">{deck.main.length}</span></button>
-        <button
-          type="button" role="tab" aria-selected={tab === 'extra'} className={tab === 'extra' ? 'active' : ''}
-          data-testid="tab-extra" onClick={() => setTab('extra')}
-        >额外卡组<span className="badge">{deck.extra.length}</span></button>
-        <button
-          type="button" role="tab" aria-selected={tab === 'side'} className={tab === 'side' ? 'active' : ''}
-          data-testid="tab-side" onClick={() => setTab('side')}
-        >副卡组<span className="badge">{deck.side.length}</span></button>
-        <button
-          type="button" role="tab" aria-selected={tab === 'search'} className={tab === 'search' ? 'active' : ''}
-          data-testid="tab-search" onClick={() => setTab('search')}
-        >添加卡牌</button>
-      </div>
-
-      {tab === 'search' ? (
-        <div className="search-panel">
-          <div className="search-bar">
-            <input
-              className="input grow"
-              data-testid="search-input"
-              type="search"
-              inputMode="search"
-              enterKeyHint="search"
-              autoComplete="off"
-              placeholder="搜索中文卡名 / 英文卡名 / 卡密"
-              aria-label="搜索卡牌"
-              value={queryInput}
-              onChange={(e) => setQueryInput(e.target.value)}
-            />
-            <button
-              type="button"
-              className="btn sm"
-              data-testid="filter-btn"
-              style={{ flex: 'none', gap: 4 }}
-              onClick={() => setFilterOpen(true)}
-            >筛选{activeFilterCount > 0 && <span className="badge">{activeFilterCount}</span>}</button>
-            <select
-              className="select"
-              data-testid="sort-select"
-              aria-label="排序方式"
-              value={sort}
-              onChange={(e) => setSort(e.target.value as CardSort)}
-              style={{ width: 'auto', flex: 'none', minHeight: 42, padding: '0 28px 0 8px', fontSize: 12.5 }}
-            >
-              {SORT_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.zh}</option>)}
-            </select>
+      {wide ? (
+        <div className="editor-panes">
+          <div className="editor-pane editor-pane-deck">
+            {statsBar}
+            {tabsBar}
+            {deckBody}
           </div>
-          <div className="row between" style={{ padding: '6px 12px', gap: 8, flex: 'none' }}>
-            <span className="tiny mute ellipsis">
-              {results.total > SEARCH_LIMIT ? `共 ${results.total} 条，显示前 ${SEARCH_LIMIT} 条` : `共 ${results.total} 条`}
-              {activeFilterCount > 0 ? ` · 已启用 ${activeFilterCount} 项筛选` : ''}
-            </span>
-            {activeFilterCount > 0 && (
-              <button
-                type="button"
-                className="btn xs ghost"
-                style={{ flex: 'none' }}
-                onClick={() => setFilterState(emptyFilterState())}
-              >清除筛选</button>
-            )}
+          <div className="editor-pane editor-pane-search">
+            {searchPanel}
           </div>
-          <VirtualList
-            className="search-results"
-            items={results.codes}
-            rowHeight={68}
-            resetKey={resetKey}
-            empty={
-              <div className="empty">
-                <div className="big"><Icon name="search" size={32} /></div>
-                <div>没有找到匹配的卡牌</div>
-                <div className="tiny mute">试试更换关键词或清除部分筛选条件</div>
-              </div>
-            }
-            renderRow={(code) => {
-              const card = db.get(code)
-              const type = card?.type ?? 0
-              const cnt = deckCounts.get(code) ?? 0
-              const name = db.name(code)
-              return (
-                <div key={code} className="result-row deck-result-row">
-                  <button
-                    type="button"
-                    className="deck-result-main"
-                    data-testid="search-result-row"
-                    aria-label={`将 ${name} 加入卡组`}
-                    onClick={() => handleAdd(code)}
-                  >
-                    <div className="mini"><CardFace db={db} code={code} /></div>
-                    <TypeDot type={type} />
-                    <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
-                      <div className="row" style={{ gap: 6, minWidth: 0 }}>
-                        <span className="ellipsis" style={{ fontWeight: 700, fontSize: 13.5, flex: 1, minWidth: 0 }}>{name}</span>
-                        {cnt > 0 && (
-                          <span className="chip gold" style={{ padding: '0 6px', fontSize: 10.5, lineHeight: '17px', flex: 'none' }}>卡组中 {cnt}</span>
-                        )}
-                      </div>
-                      <div className="ellipsis small muted">{searchResultSubLine(db, code)}</div>
-                    </div>
-                  </button>
-                  <button
-                    type="button"
-                    className="btn ghost icon sm deck-result-info"
-                    data-testid="card-info-btn"
-                    aria-label={`${name} 的卡牌详情`}
-                    onClick={() => setDetailCode(code)}
-                  ><Icon name="info" size={16} /></button>
-                  <button
-                    type="button"
-                    className="add-btn"
-                    data-testid="add-card-btn"
-                    aria-label={`将 ${name} 加入卡组`}
-                    onClick={() => handleAdd(code)}
-                  ><Icon name="plus" size={16} /></button>
-                </div>
-              )
-            }}
-          />
         </div>
       ) : (
-        <div className="page-body">
-          <div className="row between" style={{ marginBottom: 8, gap: 8 }}>
-            <div className="small muted ellipsis">
-              {SECTION_LABELS[tab]} · {deck[tab].length} 张 · 同名卡上限 {maxCopiesLabel(legalityMode, unlimitedMaxCopies)}
-            </div>
-            <button type="button" className="btn xs" style={{ flex: 'none' }} onClick={() => setTab('search')}><Icon name="plus" size={16} />添加卡牌</button>
-          </div>
-          {rowGroups.length === 0 ? (
-            <div className="empty">
-              <div className="big"><Icon name={tab === 'main' ? 'cards' : tab === 'extra' ? 'layers' : 'package'} size={32} /></div>
-              <div>{EMPTY_HINTS[tab]}</div>
-              <button type="button" className="btn primary" onClick={() => setTab('search')}>去「添加卡牌」</button>
-            </div>
-          ) : (
-            <div className="col" style={{ gap: 8 }}>
-              {rowGroups.map((g) => (
-                <div key={g.code} className="deck-card-row" data-testid="deck-card-row" data-code={g.code}>
-                  <div className="thumb"><CardFace db={db} code={g.code} /></div>
-                  <button
-                    type="button"
-                    onClick={() => setDetailCode(g.code)}
-                    aria-label={`查看 ${db.name(g.code)} 详情`}
-                    style={{
-                      flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 2,
-                      padding: '2px 0', background: 'transparent', border: 0, color: 'inherit', textAlign: 'left', borderRadius: 6,
-                    }}
-                  >
-                    <span className="name">{db.name(g.code)}</span>
-                    <span
-                      className="sub"
-                      style={{ whiteSpace: 'normal', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}
-                    >{cardSubLine(db, g.code, g.count)}</span>
-                  </button>
-                  <div className="ops">
-                    <button
-                      type="button"
-                      data-testid="count-minus"
-                      aria-label={`减少一张 ${db.name(g.code)}`}
-                      onClick={() => changeCount(g.code, tab, -1)}
-                    ><Icon name="minus" size={16} /></button>
-                    <span className="cnt">{g.count}</span>
-                    <button
-                      type="button"
-                      data-testid="count-plus"
-                      aria-label={`增加一张 ${db.name(g.code)}`}
-                      onClick={() => changeCount(g.code, tab, 1)}
-                    ><Icon name="plus" size={16} /></button>
-                    <button
-                      type="button"
-                      data-testid="row-more"
-                      aria-label={`${db.name(g.code)} 的更多操作`}
-                      onClick={() => setRowMenu({ code: g.code, section: tab })}
-                    ><Icon name="more" size={16} /></button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+        <>
+          {statsBar}
+          {tabsBar}
+          {tab === 'search' ? searchPanel : deckBody}
+        </>
       )}
 
       {/* 单张卡牌的更多操作 */}

@@ -1,0 +1,202 @@
+/* 横屏 / 桌面布局（首页、卡组管理、卡组编辑器、练习设置、记录、设置；决斗页见 duel-landscape.css）
+   断点与 src/hooks/useMediaQuery.ts 保持一致：
+   - 横屏基础：(orientation: landscape) and (min-width: 640px)
+   - 宽屏桌面：(orientation: landscape) and (min-width: 1000px) / (min-width: 1200px)
+   - 手机横屏矮屏：(orientation: landscape) and (min-width: 640px) and (max-height: 500px)
+   竖屏（portrait 或宽度 < 640px）不命中任何媒体查询，页面保持原有单列布局。 */
+
+/* ---------- 竖屏下的结构包装层：不参与布局，保持原 DOM 视觉输出 ---------- */
+.home-left, .home-right,
+.setup-section, .setup-hand-cols,
+.settings-section { display: contents; }
+
+/* 包装后 section-title 不再是 .page-body 的直接首个子元素，还原原有上下间距 */
+.setup-section > .section-title,
+.settings-section > .section-title { margin-top: 24px; }
+.setup-section:first-child > .section-title,
+.settings-section:first-child > .section-title { margin-top: 0; }
+
+/* ========================================================================== */
+/* 横屏基础（≥640px 宽）                                                       */
+/* ========================================================================== */
+@media (orientation: landscape) and (min-width: 640px) {
+  /* ---------- 首页：左列 hero + 预览，右列操作 + 最近卡组 + 引擎数据 ---------- */
+  .page.page-home { max-width: 1040px; }
+  .page-home .page-body { padding: 24px 28px calc(28px + var(--safe-bottom)); }
+  .page-home .home-cols {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+    gap: 32px;
+    align-items: start;
+  }
+  .page-home .home-left,
+  .page-home .home-right { display: flex; flex-direction: column; min-width: 0; }
+  .page-home .home-hero { padding: 0 0 16px; }
+  .page-home .home-hero h1 { font-size: 26px; }
+  .page-home .home-preview { width: 100%; max-width: 600px; }
+  .page-home .home-actions { margin-top: 0; }
+  .page-home .home-right .section-title { margin-top: 20px; }
+  .page-home .home-link { min-height: 52px; }
+
+  /* ---------- 卡组管理：加宽 + 两列卡组列表 ---------- */
+  .page.page-decks { max-width: 960px; }
+  .page-decks .page-header { padding-left: 24px; padding-right: 24px; }
+  .page-decks .page-body { padding: 18px 24px calc(28px + var(--safe-bottom)); }
+  .page-decks .list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    align-items: stretch;
+  }
+  .page-decks .deck-list-row { height: 100%; }
+
+  /* ---------- 练习记录：加宽 + 两列记录列表 ---------- */
+  .page.page-records { max-width: 960px; }
+  .page-records .page-header { padding-left: 24px; padding-right: 24px; }
+  .page-records .page-body { padding: 18px 24px calc(28px + var(--safe-bottom)); }
+  .page-records .list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    align-items: stretch;
+  }
+  .page-records .list-row { height: 100%; }
+
+  /* ---------- 卡组编辑器（窄横屏：仍为标签切换，但加宽并两列排布卡组行） ---------- */
+  .page.page-editor { max-width: 920px; }
+  .page-editor .page-header { padding-left: 20px; padding-right: 20px; }
+  .page-editor .page-body { padding: 14px 20px calc(22px + var(--safe-bottom)); }
+  .page-editor .deck-stats { padding-left: 20px; padding-right: 20px; }
+  .page-editor .deck-row-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    align-items: stretch;
+  }
+  .page-editor .deck-card-row { min-width: 0; }
+
+  /* ---------- 练习设置：加宽表单 ---------- */
+  .page.page-practice { max-width: 920px; }
+  .page-practice .page-header { padding-left: 24px; padding-right: 24px; }
+  .page-practice .page-body { padding: 18px 24px calc(24px + var(--safe-bottom)); }
+  .page-practice .page-footer { padding-left: 24px; padding-right: 24px; }
+
+  /* ---------- 设置与数据：加宽表单 ---------- */
+  .page.page-settings { max-width: 920px; }
+  .page-settings .page-header { padding-left: 24px; padding-right: 24px; }
+  .page-settings .page-body { padding: 18px 24px calc(28px + var(--safe-bottom)); }
+}
+
+/* ========================================================================== */
+/* 宽屏桌面（≥1000px 宽横屏）                                                  */
+/* ========================================================================== */
+@media (orientation: landscape) and (min-width: 1000px) {
+  /* ---------- 卡组编辑器：左侧卡组 / 右侧常驻搜索面板 ---------- */
+  .page.page-editor { max-width: 1320px; }
+  .page-editor .editor-panes {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .page-editor .editor-pane {
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .page-editor .editor-pane-deck { border-right: 1px solid var(--line); }
+  .page-editor .editor-pane-deck .page-body {
+    flex: 1;
+    min-height: 0;
+    padding: 16px 20px calc(24px + var(--safe-bottom));
+  }
+  .page-editor .editor-pane-deck .deck-stats,
+  .page-editor .editor-pane-deck .tabs { flex: none; padding-left: 20px; padding-right: 20px; }
+  .page-editor .editor-pane-deck .deck-row-list { grid-template-columns: minmax(0, 1fr); }
+  .page-editor .editor-pane-search .search-panel { flex: 1; min-height: 0; }
+  .page-editor .editor-pane-search .search-bar { padding: 8px 20px; }
+  .page-editor .editor-pane-search .search-results { padding: 12px 20px calc(24px + var(--safe-bottom)); }
+
+  /* ---------- 练习设置：分节两栏网格 ---------- */
+  .page.page-practice { max-width: 1080px; }
+  .page-practice .page-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas:
+      "decks cond"
+      "mode ui"
+      "hand hand";
+    gap: 20px 24px;
+    align-items: start;
+  }
+  .page-practice .setup-section { display: flex; flex-direction: column; min-width: 0; }
+  .page-practice .setup-decks { grid-area: decks; }
+  .page-practice .setup-cond { grid-area: cond; }
+  .page-practice .setup-mode { grid-area: mode; }
+  .page-practice .setup-ui { grid-area: ui; }
+  .page-practice .setup-hand { grid-area: hand; }
+  .page-practice .setup-section > .section-title { margin-top: 0; }
+  .page-practice .setup-hand-cols {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 12px;
+    align-items: start;
+  }
+  .page-practice .setup-hand-cols .card-box + .card-box { margin-top: 0; }
+  .page-practice .setup-spacer { display: none; }
+
+  /* ---------- 设置与数据：分节两栏网格 ---------- */
+  .page.page-settings { max-width: 1080px; }
+  .page-settings .page-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 20px 24px;
+    align-items: start;
+  }
+  .page-settings .settings-section { display: flex; flex-direction: column; min-width: 0; }
+  .page-settings .settings-section > .section-title { margin-top: 0; }
+  .page-settings .settings-about { grid-column: 1 / -1; }
+  .page-settings .settings-spacer { display: none; }
+}
+
+/* ========================================================================== */
+/* 宽屏桌面细化（≥1200px）                                                     */
+/* ========================================================================== */
+@media (orientation: landscape) and (min-width: 1200px) {
+  .page-home .home-cols { gap: 40px; }
+  .page-home .home-hero h1 { font-size: 28px; }
+}
+
+/* ========================================================================== */
+/* 手机横屏矮屏（高度 ≤500px）：收紧纵向间距，减少滚动                        */
+/* ========================================================================== */
+@media (orientation: landscape) and (min-width: 640px) and (max-height: 500px) {
+  .page-home .page-body { padding-top: 12px; padding-bottom: calc(16px + var(--safe-bottom)); }
+  .page-home .home-hero { padding-bottom: 10px; }
+  .page-home .home-hero h1 { font-size: 21px; }
+  .page-home .home-link { min-height: 46px; padding-top: 8px; padding-bottom: 8px; }
+  .page-home .home-start { min-height: 44px; }
+
+  .page-home .home-right .section-title,
+  .page-decks .section-title,
+  .page-practice .section-title,
+  .page-settings .section-title { margin-bottom: 6px; }
+
+  .page-decks .page-header,
+  .page-records .page-header,
+  .page-editor .page-header,
+  .page-practice .page-header,
+  .page-settings .page-header { min-height: 48px; }
+  .page-decks .page-body,
+  .page-records .page-body,
+  .page-practice .page-body,
+  .page-settings .page-body { padding-top: 12px; padding-bottom: calc(16px + var(--safe-bottom)); }
+  .page-practice .page-footer { padding-top: 8px; padding-bottom: calc(8px + var(--safe-bottom)); }
+  .page-practice .card-box,
+  .page-settings .card-box { padding: 12px; }
+  .page-editor .deck-stats { padding-top: 6px; padding-bottom: 6px; }
+  .page-editor .tabs button { padding-top: 8px; padding-bottom: 7px; }
+  .page-editor .editor-pane-deck .page-body { padding-top: 10px; }
+  .page-editor .editor-pane-search .search-bar { padding-top: 6px; padding-bottom: 6px; }
+}

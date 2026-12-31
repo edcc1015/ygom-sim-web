@@ -1,9 +1,10 @@
 import { Icon } from '../components/Icon'
+import { useMediaQuery, LANDSCAPE_QUERY } from '../hooks/useMediaQuery'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { cardMatchesOpcode, OcgLocation } from 'ocgcore-wasm'
 import { useAppStore } from '../app/app-store'
 import { navigate } from '../app/router'
-import { CardDetailSheet } from '../components/CardDetailSheet'
+import { CardDetailBody, CardDetailSheet } from '../components/CardDetailSheet'
 import { CardFace } from '../components/CardFace'
 import { Sheet } from '../components/Sheet'
 import { toast } from '../components/Toast'
@@ -63,6 +64,9 @@ export function DuelPage() {
   const [announceSel, setAnnounceSel] = useState<number[]>([])
   const [actionCard, setActionCard] = useState<CardInstance | null>(null)
   const [detail, setDetail] = useState<DetailState | null>(null)
+  const isLandscape = useMediaQuery(LANDSCAPE_QUERY)
+  // 横屏/桌面左侧常驻的卡牌详情（点击或悬停卡牌更新；竖屏时改用底部弹层）
+  const [inspect, setInspect] = useState<DetailState | null>(null)
   const [zoneView, setZoneView] = useState<{ seat: Seat; kind: ZoneKind } | null>(null)
   const [matsView, setMatsView] = useState<{ title: string; codes: number[] } | null>(null)
   const [logOpen, setLogOpen] = useState(false)
@@ -289,44 +293,60 @@ export function DuelPage() {
     }
   }
 
+  // 打开卡牌详情：横屏时显示在左侧常驻面板，竖屏时弹出底部详情弹层
+  const openDetail = (code: number, instance?: CardInstance | null) => {
+    setInspect({ code, instance: instance ?? null })
+    if (!isLandscape) setDetail({ code, instance: instance ?? null })
+  }
+
+  // 横屏时若详情以弹层形式打开（例如旋转屏幕后），转为左侧面板显示
+  useEffect(() => {
+    if (isLandscape && detail) {
+      setInspect(detail)
+      setDetail(null)
+    }
+  }, [isLandscape, detail])
+
   const onCardTap = (inst: CardInstance, fromZoneViewer = false) => {
+    // 点按即更新左侧详情面板（横屏/桌面）
+    setInspect({ code: inst.code, instance: inst })
     // 从区域查看器（额外卡组/墓地/除外/卡组）点选卡牌后若转为卡牌操作面板或详情，需要先关闭查看器弹层（否则会被其遮挡）
     const closeZoneViewer = () => { if (fromZoneViewer) setZoneView(null) }
     if (!prompt || busy) {
-      if (!busy) { closeZoneViewer(); setDetail({ code: inst.code, instance: inst }) }
+      if (!busy) { closeZoneViewer(); openDetail(inst.code, inst) }
       return
     }
     switch (prompt.kind) {
       case 'idle':
       case 'battle': {
         const acts = actionsFor(inst)
-        if (acts.length === 0) { closeZoneViewer(); setDetail({ code: inst.code, instance: inst }) }
+        if (acts.length === 0) { closeZoneViewer(); openDetail(inst.code, inst) }
         else { closeZoneViewer(); setActionCard(inst) }
         return
       }
       case 'chain': {
         const idx = prompt.selects.findIndex((r) => refMatches(r, inst))
         if (idx >= 0) void submit(Response.chain(idx))
-        else setDetail({ code: inst.code, instance: inst })
+        else openDetail(inst.code, inst)
         return
       }
       case 'card': {
         const idx = prompt.selects.findIndex((r) => refMatches(r, inst))
-        if (idx < 0) { setDetail({ code: inst.code, instance: inst }); return }
+        if (idx < 0) { openDetail(inst.code, inst); return }
         if (prompt.min === 1 && prompt.max === 1) void submit(Response.card([idx]))
         else toggleSel(idx, prompt.max)
         return
       }
       case 'tribute': {
         const idx = prompt.selects.findIndex((r) => refMatches(r, inst))
-        if (idx < 0) { setDetail({ code: inst.code, instance: inst }); return }
+        if (idx < 0) { openDetail(inst.code, inst); return }
         if (prompt.min === 1 && prompt.max === 1) void submit(Response.tribute([idx]))
         else toggleSel(idx, prompt.max)
         return
       }
       case 'sum': {
         const idx = prompt.selects.findIndex((r) => refMatches(r, inst))
-        if (idx < 0) { setDetail({ code: inst.code, instance: inst }); return }
+        if (idx < 0) { openDetail(inst.code, inst); return }
         toggleSel(idx, Math.max(prompt.max, 1))
         return
       }
@@ -412,7 +432,8 @@ export function DuelPage() {
         chain={chainOf(inst)}
         ctrlMark={inst.owner !== inst.controller ? '转' : undefined}
         onTap={() => onCardTap(inst)}
-        onLongPress={() => setDetail({ code: inst.code, instance: inst })}
+        onLongPress={() => openDetail(inst.code, inst)}
+        onHover={() => setInspect({ code: inst.code, instance: inst })}
       />
     )
   }
@@ -525,7 +546,8 @@ export function DuelPage() {
                     selectable={m.selectable} activatable={m.activatable} selected={m.selected}
                     chain={chainOf(c)}
                     onTap={() => onCardTap(c)}
-                    onLongPress={() => setDetail({ code: c.code, instance: c })}
+                    onLongPress={() => openDetail(c.code, c)}
+                    onHover={() => setInspect({ code: c.code, instance: c })}
                   />
                 </div>
               )
@@ -1011,8 +1033,50 @@ export function DuelPage() {
 
   const actionInst = actionCard ? (actionCard) : null
 
+  // 左侧详情面板展示的卡牌：最近点击/悬停的卡（按快照刷新实例状态），否则取当前提示相关卡
+  const panelDetail = (() => {
+    const target = inspect ?? (() => {
+      if (!prompt) return null
+      let ref: CardRef | undefined
+      if (prompt.kind === 'effectYn') ref = prompt.card
+      else if (prompt.kind === 'chain') ref = prompt.selects[0]
+      else if (prompt.kind === 'card' || prompt.kind === 'tribute' || prompt.kind === 'sum') ref = prompt.selects[0]
+      else if (prompt.kind === 'unselectCard') ref = prompt.selectCards[0] ?? prompt.unselectCards[0]
+      else if (prompt.kind === 'counter') ref = prompt.cards[0]
+      if (!ref) return null
+      const inst = snapshot ? findInstanceByRef(snapshot, ref) : null
+      return { code: ref.code, instance: inst }
+    })()
+    if (!target) return null
+    if (target.instance && snapshot) {
+      const fresh = findInstanceByKey(snapshot, target.instance.key)
+      if (fresh) return { code: fresh.code, instance: fresh }
+    }
+    return target
+  })()
+
   return (
     <div className="duel-page" onContextMenu={(e) => e.preventDefault()}>
+      <aside className="duel-detail-panel" aria-label="卡牌详情">
+        <div className="ddp-head">
+          <span className="ddp-title">卡牌详情</span>
+          <span className="tiny mute">点击 / 悬停卡牌切换</span>
+        </div>
+        <div className="ddp-card">
+          {panelDetail ? <CardDetailBody code={panelDetail.code} instance={panelDetail.instance} /> : (
+            <div className="ddp-empty">点击或悬停场上的卡牌，在这里查看卡牌详细描述。</div>
+          )}
+        </div>
+        {log.length > 0 && (
+          <div className="ddp-log">
+            <div className="ddp-log-title">最近日志</div>
+            <div className="ddp-log-list">
+              {log.slice(-6).reverse().map((l) => <div key={l.id} className={`log-line ${l.kind}`}>{l.text}</div>)}
+            </div>
+          </div>
+        )}
+      </aside>
+      <div className="duel-main">
       <div className="duel-top">
         <button className="btn icon" aria-label="菜单" onClick={() => setMenuOpen(true)}><Icon name="menu" size={18} /></button>
         <button
@@ -1059,6 +1123,7 @@ export function DuelPage() {
         )}
         {!ended && actionButtons && <div className="duel-action-row">{actionButtons}</div>}
         {!ended && !pickSheetActive && renderPickPanel()}
+      </div>
       </div>
 
       {pickSheetActive && prompt && promptText && (
@@ -1214,12 +1279,12 @@ export function DuelPage() {
         title={actionInst ? `「${db.name(actionInst.code)}」` : ''}
         subtitle={actionInst ? `${cardTypeLabel(actionInst.type || (db.get(actionInst.code)?.type ?? 0))} · ${locShort(actionInst.location)}${actionInst.location === OcgLocation.MZONE || actionInst.location === OcgLocation.SZONE ? ` ${actionInst.sequence + 1}` : ''}${actionInst.overlayCount ? ` · 超量素材 ${actionInst.overlayCount}` : ''}` : ''}
         actions={actionInst ? actionsFor(actionInst) : []}
-        onDetail={actionInst ? () => { setDetail({ code: actionInst.code, instance: actionInst }); setActionCard(null) } : undefined}
+        onDetail={actionInst ? () => { openDetail(actionInst.code, actionInst); setActionCard(null) } : undefined}
         onClose={() => setActionCard(null)}
       />
 
       <CardDetailSheet
-        open={Boolean(detail)} code={detail?.code ?? 0} instance={detail?.instance ?? null}
+        open={Boolean(detail) && !isLandscape} code={detail?.code ?? 0} instance={detail?.instance ?? null}
         onClose={() => setDetail(null)}
       />
 
@@ -1241,7 +1306,7 @@ export function DuelPage() {
           onCardTap(inst, true)
           void kind
         }}
-        onLongPressCard={(inst) => setDetail({ code: inst.code, instance: inst })}
+        onLongPressCard={(inst) => openDetail(inst.code, inst)}
         onClose={() => setZoneView(null)}
       />
 
@@ -1313,6 +1378,30 @@ function AnnounceCardPicker(props: { open: boolean; opcodes: bigint[]; onClose: 
       hint={`符合宣言条件的卡牌共 ${matched.size} 张；可输入卡名或卡密搜索。`}
     />
   )
+}
+
+function allSnapshotInstances(snapshot: NonNullable<ReturnType<typeof useDuelStore.getState>['snapshot']>): CardInstance[] {
+  const out: CardInstance[] = []
+  for (const p of snapshot.players) {
+    if (!p) continue
+    if (p.fzone) out.push(p.fzone)
+    for (const z of [p.mzone, p.szone, p.hand, p.grave, p.banished, p.extra, p.deck]) {
+      for (const c of z) if (c) out.push(c)
+    }
+  }
+  for (const c of snapshot.emzone) if (c) out.push(c)
+  return out
+}
+
+function findInstanceByKey(snapshot: NonNullable<ReturnType<typeof useDuelStore.getState>['snapshot']>, key: string): CardInstance | null {
+  return allSnapshotInstances(snapshot).find((c) => c.key === key) ?? null
+}
+
+function findInstanceByRef(snapshot: NonNullable<ReturnType<typeof useDuelStore.getState>['snapshot']>, ref: CardRef): CardInstance | null {
+  const list = allSnapshotInstances(snapshot)
+  return list.find((c) => c.code === ref.code && c.controller === ref.controller && c.location === ref.location && c.sequence === ref.sequence)
+    ?? list.find((c) => c.code === ref.code && c.controller === ref.controller)
+    ?? null
 }
 
 // 保留给将来“失败原因/日志导出”功能使用

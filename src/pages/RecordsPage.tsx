@@ -71,7 +71,7 @@ export function RecordsPage() {
   }
 
   return (
-    <div className="page">
+    <div className="page page-records">
       <div className="page-header">
         <button className="btn ghost icon" aria-label="返回" onClick={() => navigate('/')}><Icon name="chevron-left" size={18} /></button>
         <h1>练习记录</h1>

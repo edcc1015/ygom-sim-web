@@ -7,9 +7,10 @@ import { Sheet } from './Sheet'
 import { CardFace } from './CardFace'
 import { locationText, reasonText } from '../duel/log/format'
 
-export function CardDetailSheet(props: { open: boolean; code: number; instance?: CardInstance | null; onClose: () => void; counts?: { main: number; extra: number; side: number } }) {
+/** 卡牌详情正文（竖屏用于底部弹层，横屏用于左侧常驻详情面板） */
+export function CardDetailBody(props: { code: number; instance?: CardInstance | null; counts?: { main: number; extra: number; side: number } }) {
   const db = useAppStore((s) => s.db)
-  if (!props.open || !db) return null
+  if (!db || !props.code) return null
   const code = props.code
   const card = db.get(code)
   const text = db.text(code, 'zh-CN')
@@ -28,7 +29,7 @@ export function CardDetailSheet(props: { open: boolean; code: number; instance?:
   const linkArrows = isLink ? LINK_MARKERS.filter((m) => ((inst?.linkMarker ?? card?.linkMarker ?? 0) & m.bit) !== 0).map((m) => m.zh).join('、') : ''
 
   return (
-    <Sheet open={props.open} title="卡牌详情" onClose={props.onClose}>
+    <>
       <div className="card-detail-top">
         <div className="card-detail-face">
           <CardFace
@@ -79,6 +80,15 @@ export function CardDetailSheet(props: { open: boolean; code: number; instance?:
           <span className="chip">副卡组 {props.counts.side} 张</span>
         </div>
       )}
+    </>
+  )
+}
+
+export function CardDetailSheet(props: { open: boolean; code: number; instance?: CardInstance | null; onClose: () => void; counts?: { main: number; extra: number; side: number } }) {
+  if (!props.open) return null
+  return (
+    <Sheet open={props.open} title="卡牌详情" onClose={props.onClose}>
+      <CardDetailBody code={props.code} instance={props.instance} counts={props.counts} />
     </Sheet>
   )
 }

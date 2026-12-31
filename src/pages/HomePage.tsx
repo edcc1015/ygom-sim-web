@@ -23,15 +23,20 @@ export function HomePage() {
   const recent = recentIds.map((id) => decks.find((d) => d.id === id)).filter(Boolean).slice(0, 3)
 
   return (
-    <div className="page">
+    <div className="page page-home">
       <div className="page-body">
-        <div className="home-hero">
-          <h1>卡组展开训练模拟器</h1>
-          <p>真实 OCGCore 规则引擎 · 全卡池 · 单人展开、手坑应对与回退重放</p>
-        </div>
+        {/* 横屏时左右分栏；竖屏下包装层 display: contents，布局与原单列完全一致 */}
+        <div className="home-cols">
+          <div className="home-left">
+            <div className="home-hero">
+              <h1>卡组展开训练模拟器</h1>
+              <p>真实 OCGCore 规则引擎 · 全卡池 · 单人展开、手坑应对与回退重放</p>
+            </div>
 
-        <DuelPreview db={db} />
+            <DuelPreview db={db} />
+          </div>
 
+          <div className="home-right">
         <div className="home-actions">
           <button className="btn primary lg block home-start" onClick={() => navigate('/practice')}>
             <Icon name="play" size={18} />
@@ -114,6 +119,8 @@ export function HomePage() {
             </div>
           </>
         )}
+          </div>
+        </div>
       </div>
     </div>
   )

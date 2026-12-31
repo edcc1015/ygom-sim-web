@@ -122,12 +122,14 @@ export function SettingsPage() {
   }
 
   return (
-    <div className="page">
+    <div className="page page-settings">
       <div className="page-header">
         <button className="btn ghost icon" aria-label="返回" onClick={() => navigate('/')}><Icon name="chevron-left" size={18} /></button>
         <h1>设置与数据</h1>
       </div>
       <div className="page-body">
+        {/* 每个分节包一层 .settings-section：竖屏 display: contents 保持原单列；宽屏横屏下参与两栏网格 */}
+        <div className="settings-section">
         <div className="section-title">界面与处理偏好</div>
         <div className="card-box">
           <div className="toggle-row"><div><div>界面动画</div><div className="desc">弹层过渡与状态变化动画</div></div><Switch checked={settings.animations} onChange={(v) => updateSettings({ animations: v })} label="界面动画" /></div>
@@ -149,7 +151,9 @@ export function SettingsPage() {
             <Stepper value={settings.unlimitedMaxCopies} min={0} max={10} onChange={(v) => updateSettings({ unlimitedMaxCopies: v })} ariaLabel="同名卡上限" />
           </div>
         </div>
+        </div>
 
+        <div className="settings-section">
         <div className="section-title">离线使用（PWA）</div>
         <div className="card-box">
           <div className="row between">
@@ -184,7 +188,9 @@ export function SettingsPage() {
             <button className="btn xs danger" disabled={busy} onClick={() => { void clearCaches() }}>清除离线缓存</button>
           </div>
         </div>
+        </div>
 
+        <div className="settings-section">
         <div className="section-title">备份与恢复</div>
         <div className="card-box">
           <div className="small muted">备份包含本机全部卡组、练习记录与设置，文件仅保存在你的设备上，不会上传到任何服务器。</div>
@@ -203,9 +209,10 @@ export function SettingsPage() {
           <div className="divider" />
           <button className="btn danger sm" disabled={busy} onClick={() => { void wipe() }}>清除本机全部数据</button>
         </div>
+        </div>
 
         {version && (
-          <>
+          <div className="settings-section">
             <div className="section-title">资源版本</div>
             <div className="card-box">
               <div className="kv"><span className="k">数据版本</span><span className="v mono">{version.dataVersion}</span></div>
@@ -219,9 +226,10 @@ export function SettingsPage() {
               <div className="kv"><span className="k">卡牌 / 中文文本 / 脚本 / 禁限表</span><span className="v">{version.counts.cards} / {version.counts.zhCards} / {version.counts.scripts} / {version.counts.lflists}</span></div>
               {version.sizes && <div className="kv"><span className="k">资源体积</span><span className="v tiny">引擎 {fmtBytes(version.sizes.engineBin)} · 中文 {fmtBytes(version.sizes.zhI18n)} · 英文 {fmtBytes(version.sizes.enI18n)} · 脚本包 {fmtBytes(version.sizes.scriptsPackGz)}（解压 {fmtBytes(version.sizes.scriptsPack)}）</span></div>}
             </div>
-          </>
+          </div>
         )}
 
+        <div className="settings-section settings-about">
         <div className="section-title">关于与许可</div>
         <div className="card-box small muted col">
           <div>本应用是个人卡组构筑与展开训练工具，规则由真实 OCGCore 引擎（通过 ocgcore-wasm 编译为 WebAssembly）执行；不包含任何官方游戏客户端的专有素材或卡图，卡面为程序生成的通用占位卡面。</div>
@@ -229,7 +237,8 @@ export function SettingsPage() {
           <div>所有卡组、练习记录与设置仅保存在浏览器本地（IndexedDB），默认不收集、不上传任何用户数据。</div>
           <div>数据覆盖说明：数据库共收录 {version?.counts.cards ?? '—'} 张卡牌，其中 {version?.counts.zhCards ?? '—'} 张具备简体中文文本；脚本加载与初始化已全量校验，但未逐卡验证全部对局情形下的效果处理（详见卡牌覆盖率报告）。</div>
         </div>
-        <div style={{ height: 8 }} />
+        </div>
+        <div className="settings-spacer" style={{ height: 8 }} />
       </div>
     </div>
   )

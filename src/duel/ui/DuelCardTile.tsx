@@ -21,6 +21,8 @@ export interface DuelCardTileProps {
   showStats?: boolean
   onTap: () => void
   onLongPress: () => void
+  /** 桌面鼠标悬停（横屏左侧详情面板随之切换） */
+  onHover?: () => void
 }
 
 // 五角星（与卡牌上的等级图标一致的黄星；圆心 8,8.3 外接半径 4.6）
@@ -88,6 +90,7 @@ function ActivatableAura() {
 export function DuelCardTile(props: DuelCardTileProps) {
   const { instance, onTap, onLongPress } = props
   const handlers = useLongPress(onLongPress, onTap)
+  const allHandlers = props.onHover ? { ...(handlers as unknown as Record<string, unknown>), onMouseEnter: props.onHover } : handlers
   const countersTotal = instance.counters ? Object.values(instance.counters).reduce((a, b) => a + b, 0) : 0
   const card = props.db.get(instance.code)
   const type = instance.type || card?.type || 0
@@ -130,7 +133,7 @@ export function DuelCardTile(props: DuelCardTileProps) {
         infoMark={props.infoMark}
         className={cls}
         fieldStats={showStats}
-        handlers={handlers as unknown as Record<string, unknown>}
+        handlers={allHandlers as unknown as Record<string, unknown>}
       >
         {defense ? (
           <span className="gc-def-mark" data-testid="defense-badge" title="守备表示" aria-label="守备表示">

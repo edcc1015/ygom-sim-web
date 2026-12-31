@@ -148,7 +148,7 @@ export function PracticeSetupPage() {
 
   if (!draft) {
     return (
-      <div className="page">
+      <div className="page page-practice">
         <div className="page-header"><button className="btn ghost icon" onClick={() => navigate('/')}><Icon name="chevron-left" size={18} /></button><h1>练习设置</h1></div>
         <div className="empty"><div>正在准备卡组列表…</div></div>
       </div>
@@ -233,12 +233,14 @@ export function PracticeSetupPage() {
   }
 
   return (
-    <div className="page">
+    <div className="page page-practice">
       <div className="page-header">
         <button className="btn ghost icon" aria-label="返回" onClick={() => navigate('/')}><Icon name="chevron-left" size={18} /></button>
         <h1>练习设置</h1>
       </div>
       <div className="page-body">
+        {/* 每个分节包一层 .setup-section：竖屏 display: contents 保持原单列；宽屏横屏下参与两栏网格 */}
+        <div className="setup-section setup-decks">
         <div className="section-title">卡组</div>
         <div className="card-box col">
           <div className="field">
@@ -257,7 +259,9 @@ export function PracticeSetupPage() {
           </div>
           <div className="tiny mute">提示：卡组构筑与合法性检查请前往 <a href="#/decks">卡组管理</a>。</div>
         </div>
+        </div>
 
+        <div className="setup-section setup-cond">
         <div className="section-title">对局条件</div>
         <div className="card-box col">
           <div className="field">
@@ -284,7 +288,9 @@ export function PracticeSetupPage() {
             <div className="tiny mute">相同卡组与种子会得到完全相同的洗牌与起手（含引擎内的随机效果），可用于复盘与回退。</div>
           </div>
         </div>
+        </div>
 
+        <div className="setup-section setup-mode">
         <div className="section-title">对手控制模式</div>
         <div className="card-box col">
           <div className="seg">
@@ -307,11 +313,17 @@ export function PracticeSetupPage() {
             <Switch checked={draft.revealOpponentHand} onChange={(v) => update({ revealOpponentHand: v })} label="展示对方手牌" />
           </div>
         </div>
+        </div>
 
+        <div className="setup-section setup-hand">
         <div className="section-title">起手配置</div>
-        {renderCustom('own')}
-        {renderCustom('opp')}
+        <div className="setup-hand-cols">
+          {renderCustom('own')}
+          {renderCustom('opp')}
+        </div>
+        </div>
 
+        <div className="setup-section setup-ui">
         <div className="section-title">界面与处理</div>
         <div className="card-box">
           <div className="toggle-row">
@@ -343,7 +355,8 @@ export function PracticeSetupPage() {
             </div>
           )}
         </div>
-        <div style={{ height: 10 }} />
+        </div>
+        <div className="setup-spacer" style={{ height: 10 }} />
       </div>
 
       <div className="page-footer">

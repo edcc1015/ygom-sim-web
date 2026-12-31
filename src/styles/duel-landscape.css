@@ -1,0 +1,148 @@
+/* 决斗界面横屏 / 桌面布局：
+   左侧常驻卡牌详情面板（点击或悬停卡牌更新）+ 右侧完整决斗盘；
+   手机旋转横屏（短高度）自动切换为紧凑尺寸；竖屏保持原样（左侧面板隐藏，详情走底部弹层）。 */
+
+.duel-detail-panel { display: none; }
+.duel-main { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+
+@media (orientation: landscape) and (min-width: 640px) {
+  .duel-page {
+    --panel-w: clamp(248px, 25vw, 340px);
+    max-width: none;
+    flex-direction: row;
+    align-items: stretch;
+    background: var(--bg);
+  }
+  /* 左侧卡牌详情面板 */
+  .duel-detail-panel {
+    display: flex; flex-direction: column; gap: 12px;
+    width: var(--panel-w); flex: none; min-height: 0;
+    padding: 12px 16px calc(12px + var(--safe-bottom));
+    padding-left: calc(16px + var(--safe-left));
+    background: var(--bg-2);
+    border-right: 1px solid var(--line);
+    overflow-y: auto; -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain; touch-action: pan-y;
+  }
+  .ddp-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex: none; }
+  .ddp-title { font-size: 12px; font-weight: 500; color: var(--text-dim); }
+  .ddp-card { flex: none; }
+  .duel-detail-panel .card-detail-top { flex-direction: column; gap: 12px; }
+  .duel-detail-panel .card-detail-face { width: 92px; height: 132px; }
+  .duel-detail-panel .card-detail-name { font-size: 16px; }
+  .duel-detail-panel .card-detail-meta { gap: 6px; }
+  .duel-detail-panel .card-detail-meta .chips { gap: 4px; }
+  .duel-detail-panel .card-detail-meta .chip,
+  .duel-detail-panel .card-detail-state .chip { font-size: 11px; padding: 2px 6px; }
+  .duel-detail-panel .card-detail-desc { margin-top: 12px; padding: 12px; font-size: 12.5px; line-height: 1.7; }
+  .duel-detail-panel .card-detail-state { margin-top: 8px; gap: 4px; }
+  .ddp-empty { color: var(--text-mute); font-size: 12.5px; line-height: 1.7; padding: 24px 0; }
+  .ddp-log { margin-top: auto; border-top: 1px solid var(--line); padding-top: 12px; flex: none; }
+  .ddp-log-title { font-size: 12px; color: var(--text-dim); margin-bottom: 8px; }
+  .ddp-log-list { display: flex; flex-direction: column; gap: 2px; }
+  .ddp-log-list .log-line { font-size: 11.5px; padding: 2px 0; line-height: 1.55; background: transparent; }
+
+  /* 右侧主区域：顶栏 / 玩家信息 / 决斗盘 / 手牌 / 底部操作栏 */
+  .duel-top { padding: calc(8px + var(--safe-top)) 16px 4px; }
+  .duel-player-bar { margin: 0 16px 4px; padding: 4px 10px; min-height: 34px; }
+  .duel-player-bar:last-child { margin-bottom: 0; }
+  .duel-board { padding: 4px 16px; gap: 4px; }
+  .zone-row, .emu-row { width: min(100%, 680px); margin-left: auto; margin-right: auto; }
+  .duel-cell { height: clamp(44px, calc((100dvh - 380px) / 5), 112px); }
+  .duel-hand-scroll { justify-content: center; }
+  .duel-bottom { padding: 8px 16px calc(8px + var(--safe-bottom)); }
+  .duel-bottom > * { width: 100%; max-width: 760px; margin-left: auto; margin-right: auto; }
+  .duel-bottom .duel-action-row .btn.grow { max-width: none; }
+
+  /* 弹层只覆盖决斗主区域，左侧详情面板保持可见 */
+  .duel-page .backdrop { padding-left: var(--panel-w); }
+  .duel-page .backdrop .sheet, .duel-page .backdrop .modal { max-width: 640px; }
+  .pick-sheet-backdrop { left: var(--panel-w); }
+  .pick-sheet { left: var(--panel-w); right: 0; max-width: 720px; }
+  .pick-sheet-body { max-height: min(46dvh, 360px); }
+  .chain-popup-backdrop { left: var(--panel-w); }
+}
+
+/* 手机旋转横屏（高度有限）：整体紧凑，保证一屏容纳完整决斗盘 */
+@media (orientation: landscape) and (min-width: 640px) and (max-height: 540px) {
+  .duel-page { --panel-w: clamp(176px, 24vw, 240px); }
+
+  .duel-detail-panel { padding: 8px 10px calc(8px + var(--safe-bottom)); padding-left: calc(10px + var(--safe-left)); gap: 8px; }
+  .ddp-head .tiny { display: none; }
+  .duel-detail-panel .card-detail-top { flex-direction: row; gap: 8px; }
+  .duel-detail-panel .card-detail-face { width: 52px; height: 76px; }
+  .duel-detail-panel .card-detail-name { font-size: 13px; line-height: 1.3; }
+  .duel-detail-panel .small { font-size: 10px; }
+  .duel-detail-panel .tiny { font-size: 10px; }
+  .duel-detail-panel .card-detail-meta { gap: 4px; }
+  .duel-detail-panel .card-detail-meta .chip,
+  .duel-detail-panel .card-detail-state .chip { font-size: 10px; padding: 1px 5px; }
+  .duel-detail-panel .card-detail-desc { margin-top: 8px; padding: 8px; font-size: 11px; line-height: 1.6; }
+  .duel-detail-panel .card-detail-state { margin-top: 6px; gap: 4px; }
+  .ddp-empty { padding: 12px 0; font-size: 11px; }
+  .ddp-log { padding-top: 8px; }
+  .ddp-log-title { margin-bottom: 4px; font-size: 11px; }
+  .ddp-log-list .log-line { font-size: 10.5px; }
+  .ddp-log-list .log-line:nth-child(n+4) { display: none; }
+
+  .duel-top { padding: calc(2px + var(--safe-top)) 8px 2px; min-height: 30px; gap: 4px; }
+  .duel-top .btn.icon { width: 30px; min-height: 30px; border-radius: 8px; }
+  .duel-top .turn-chip { font-size: 11.5px; gap: 4px; }
+  .timing-btn { min-height: 28px; padding: 0 6px; font-size: 10px; border-radius: 7px; }
+  .timing-btn b { font-size: 10px; }
+
+  .duel-player-bar { min-height: 22px; padding: 1px 6px; margin: 0 8px 2px; gap: 6px; border-radius: 6px; }
+  .duel-player-bar .who { font-size: 10px; }
+  .duel-player-bar .lp { font-size: 11px; }
+  .duel-player-bar .lp-bar { height: 3px; }
+  .duel-player-bar .zone-chip { min-height: 18px; padding: 0 4px; font-size: 10px; border-radius: 4px; gap: 2px; }
+  .duel-player-bar .zone-chip b { font-size: 10.5px; }
+  .duel-hand-opp { display: none; }
+
+  .duel-board { padding: 2px 8px; gap: 2px; }
+  .zone-row, .emu-row { width: min(100%, 560px); }
+  .zone-row, .emu-row { gap: 3px; }
+  .duel-cell { height: clamp(24px, calc((100dvh - 250px) / 5), 54px); border-radius: 4px; }
+  .duel-cell .cell-tag { font-size: 8px; }
+  .emu-row .phase-chip { min-height: 30px; padding: 2px 4px; gap: 0; border-radius: 6px; }
+  .emu-row .phase-chip .pc-owner { font-size: 9px; }
+  .emu-row .phase-chip .ph { font-size: 11px; }
+  .emu-row .phase-chip .ch { font-size: 9px; }
+  .duel-cell .gcard { border-radius: 4px; }
+  .gcard .gc-field-stats { font-size: 7.5px; padding: 5px 1px 1px; gap: 2px; }
+  .gcard .gc-field-lv b { font-size: 8px; }
+  .gcard .gc-field-lv .lv-orb { width: 10px; height: 10px; }
+
+  .duel-hand-wrap { padding: 0; }
+  .duel-hand-scroll { padding: 2px 8px; gap: 4px; justify-content: center; }
+  .duel-hand-card { width: clamp(36px, 10dvh, 54px); }
+  .duel-hand-empty { height: 34px; }
+
+  .duel-bottom { padding: 2px 8px calc(2px + var(--safe-bottom)); gap: 3px; }
+  .duel-bottom > * { max-width: 680px; }
+  .duel-bottom .duel-player-bar { margin: 0 auto; min-height: 20px; padding: 0 6px; }
+  .duel-prompt-box { min-height: 28px; padding: 3px 8px; border-radius: 6px; }
+  .duel-prompt-box .ptext { font-size: 11px; line-height: 1.35; }
+  .duel-prompt-box .ptext .hint { font-size: 10px; margin-top: 0; }
+  .duel-action-row .btn { min-height: 32px; padding: 0 10px; font-size: 12px; border-radius: 7px; }
+  .duel-action-row .btn.lg { min-height: 34px; font-size: 13px; }
+
+  /* 弹层覆盖整个屏幕更易点按；选卡浮层仍只占主区域 */
+  .pick-sheet { max-width: 560px; }
+  .pick-sheet-body { max-height: 42dvh; }
+  .pick-sheet-head { padding: 8px 8px 6px 12px; }
+  .pick-sheet-head .ps-title { font-size: 12.5px; }
+  .pick-sheet-head .ps-sub { font-size: 11px; }
+  .pick-collapse-btn { min-height: 28px; font-size: 11.5px; }
+  .pick-item { padding: 6px 8px; font-size: 12px; }
+  .pick-thumb { width: 32px; }
+  .pick-item .pdesc { font-size: 11px; }
+  .chain-popup { max-height: 86dvh; padding: 10px 12px; gap: 6px; forced-color-adjust: none; }
+  .chain-popup .cp-title { font-size: 14px; }
+  .chain-popup .cp-cards { max-height: 110px; }
+  .chain-popup .cp-card { width: 52px; }
+  .chain-popup .cp-actions .btn { min-height: 36px; }
+  .sheet-head, .modal-head { padding: 8px 12px; }
+  .sheet-body, .modal-body { padding: 12px; }
+  .sheet { max-height: 92dvh; }
+}
