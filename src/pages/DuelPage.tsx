@@ -9,6 +9,7 @@ import { CardDetailBody, CardDetailSheet, type ActiveEffectInfo } from '../compo
 import { CardFace } from '../components/CardFace'
 import { Sheet } from '../components/Sheet'
 import { toast } from '../components/Toast'
+import { ChainFxOverlay } from '../components/ChainFxOverlay'
 import { CardPickerSheet } from '../components/CardPickerSheet'
 import { ATTRIBUTE_LIST, CardType, PHASE_NAMES, RACE_LIST, cardTypeLabel, positionLabel } from '../cards/constants'
 import { toOcgCardData } from '../cards/binary'
@@ -1260,6 +1261,8 @@ export function DuelPage() {
         </div>
       )}
       </div>
+
+      <ChainFxOverlay db={db} mySeat={mySeat} />
 
       {pickSheetActive && prompt && promptText && (
         <>

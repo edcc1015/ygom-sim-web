@@ -10,6 +10,8 @@ import { buildDuelInitConfig, opponentSeatOf, randomSeedString, validatePractice
 import { passiveChoice, type CardNamePicker } from './passive-opponent'
 import { formatEvents, type FormatOptions } from '../log/format'
 import { useDuelStore, type HistoryPoint, type LogEntry } from '../state/store'
+import { chainFxFromEvents, createChainFxState, type ChainFxState } from '../state/chain-fx'
+import { useChainFxStore } from '../state/chain-fx-store'
 import type { DuelPrompt, Seat } from '../state/types'
 import type { DuelEngineClient } from './engine-client'
 import type { DecisionPayload, EngineInitInfo, EngineProgress } from '../worker/protocol'
@@ -53,6 +55,7 @@ export class DuelController {
   private busy = false
   private pickCard: CardNamePicker
   private cardDataList: import('ocgcore-wasm').OcgCardData[] | null = null
+  private chainFx: ChainFxState = createChainFxState()
 
   constructor(opts: DuelControllerOptions) {
     this.client = opts.client
@@ -120,6 +123,8 @@ export class DuelController {
     this.config = cloneConfig(config)
     this.responses = []
     this.history = []
+    this.chainFx = createChainFxState()
+    useChainFxStore.getState().clear()
     store.reset()
     store.set({ status: 'initializing', config: this.config, busy: true })
     try {
@@ -201,6 +206,8 @@ export class DuelController {
     const target = this.history[index]
     if (target.promptKind === 'end') throw new Error('不能回退到决斗结束之后')
     this.busy = true
+    this.chainFx = createChainFxState()
+    useChainFxStore.getState().clear()
     store.set({ busy: true, error: null, status: 'running' })
     try {
       const initConfig = buildDuelInitConfig(this.config, this.currentSeed())
@@ -295,6 +302,8 @@ export class DuelController {
     this.config = cfg
     this.responses = []
     this.history = []
+    this.chainFx = createChainFxState()
+    useChainFxStore.getState().clear()
     const store = useDuelStore.getState()
     store.reset()
     store.set({ status: 'initializing', config: cfg, busy: true })
@@ -308,7 +317,7 @@ export class DuelController {
         await this.applyDecisionLoop(decision)
         return
       }
-      this.applyDecision(decision, true)
+      this.applyDecision(decision, true, true, false)
       for (let i = 0; i < log.responses.length; i++) {
         const rec = log.responses[i]
         this.assertMatches(decision, rec, this.responses.length)
@@ -316,7 +325,7 @@ export class DuelController {
         this.recordResponseRaw(rec)
         this.syncHistory()
         decision = await this.client.respond(deserializeResponse(rec.response))
-        const prompt = this.applyDecision(decision, true)
+        const prompt = this.applyDecision(decision, true, true, false)
         if (decision.status === OcgProcessResult.END || !prompt) break
       }
       store.set({ busy: false, status: decision.status === OcgProcessResult.END ? 'ended' : 'running' })
@@ -376,7 +385,7 @@ export class DuelController {
    * 应用一次决策结果到界面状态（不处理自动对手）。
    * exposePrompt=false 时仅更新快照/日志/历史而不把本次提示暴露给界面（用于即将被自动处理的提示，避免界面闪烁）。
    */
-  private applyDecision(decision: DecisionPayload, pushHistory = true, exposePrompt = true): DuelPrompt | null {
+  private applyDecision(decision: DecisionPayload, pushHistory = true, exposePrompt = true, animateFx = pushHistory): DuelPrompt | null {
     const store = useDuelStore.getState()
     const formatted = formatEvents(decision.events, this.db, this.formatOptions())
     if (formatted.length) {
@@ -384,6 +393,15 @@ export class DuelController {
     }
     // 若正在录制展开路线，把本次事件整理为路线节点（未录制时为空操作）
     if (decision.events.length) ingestRecordingEvents(decision.events)
+    // 连锁动画：把 chaining / chainSolving / chainDisabled / chainNegated / chainEnd 事件排入动画队列
+    if (animateFx && decision.events.length) {
+      const cfg = this.config
+      const allowAnim = !cfg || (cfg.animations !== false && !cfg.fastMode)
+      if (allowAnim) {
+        const fxItems = chainFxFromEvents(this.chainFx, decision.events, this.db)
+        if (fxItems.length) useChainFxStore.getState().enqueue(fxItems)
+      }
+    }
     if (decision.diagnostics?.length) store.pushDiagnostics(decision.diagnostics)
     const { prompt, hint } = this.resolvePrompt(decision)
     const ended = decision.status === OcgProcessResult.END

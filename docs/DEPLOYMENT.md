@@ -98,7 +98,7 @@ add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" alway
 
 1. 把仓库推送到 GitHub（仓库名任意，例如 `ygom-sim`）。**卡牌数据、脚本包与卡图不入库**（见 `.gitignore`，仓库仅有源码），由工作流在 CI 中按固定上游提交重新生成。
 2. 打开仓库 **Settings → Pages → Build and deployment → Source**，选择 **GitHub Actions**。
-3. 推送到 `main` 分支，或在 **Actions → Deploy to GitHub Pages → Run workflow** 手动触发（默认分支不是 `main` 时请修改工作流顶部的 `branches`）。
+3. 推送到 `main` 分支，或在 **Actions → Deploy to GitHub Pages → Run workflow** 手动触发（默认分支不是 `main` 时请修改工作流顶部的 `branches`；手动触发可勾选 `update_upstream` 先更新上游固定提交）。工作流还配置了定时任务：**每 3 天北京时间 00:00**（cron `0 16 */3 * *`，UTC 16:00）自动执行一次上游更新与重新部署。
 4. 等待 `build` 与 `deploy` 两个 job 完成，访问：
    - 自定义域名：仓库根目录存在 `CNAME` 文件（如 `ygo.edcc.asia`）时，工作流自动以根路径 `/` 作为 base 并把 `CNAME` 复制进发布产物；请在仓库 **Settings → Pages → Custom domain** 填写同一域名，并在 DNS 服务商处将域名指向 GitHub Pages（A 记录 `185.199.108.153` / `185.199.109.153` / `185.199.110.153` / `185.199.111.153`，或 CNAME 记录 `<用户名>.github.io`；使用 Cloudflare 代理时需关闭或正确配置代理/SSL 模式）。
    - 项目站点：`https://<用户名>.github.io/<仓库名>/`（无 `CNAME` 时工作流自动以 `/<仓库名>/` 作为 base）
@@ -107,7 +107,7 @@ add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" alway
 
 ### 3.2 工作流做了什么
 
-`npm ci` → `bash scripts/fetch-vendor.sh`（固定提交的 CardScripts / BabelCDB / LFLists / mycard 文本）→ `node scripts/build-data.mjs` → `npx vitest run`（单元/集成回归）→ `python3 scripts/fetch-card-images.py --concurrency 32`（下载并压缩简体中文卡图，可断点续传）→ 复制 `CNAME`（如有）→ `BASE_PATH=<base> npm run build`（产物含 `sw.js` 与 `.nojekyll`）→ `actions/configure-pages` + `actions/upload-pages-artifact` + `actions/deploy-pages`。
+`npm ci` →（定时任务或手动勾选 `update_upstream` 时）`node scripts/check-upstream.mjs --update`（自动更新 CardScripts / BabelCDB / LFLists / mycard 固定提交）→ `bash scripts/fetch-vendor.sh`（固定提交的 CardScripts / BabelCDB / LFLists / mycard 文本 + `scripts/fetch-lflists.mjs` 实时抓取 Master Duel 禁限卡表）→ `node scripts/build-data.mjs` → `npx vitest run`（单元/集成回归）→ `python3 scripts/fetch-card-images.py --concurrency 32`（下载并压缩简体中文卡图，可断点续传）→ 复制 `CNAME`（如有）→ `BASE_PATH=<base> npm run build`（产物含 `sw.js` 与 `.nojekyll`）→ `actions/configure-pages` + `actions/upload-pages-artifact` + `actions/deploy-pages`。
 
 工作流用 `actions/cache` 缓存 `downloads/`、`vendor/` 与 `public/cards/`：**首次运行**需下载约 1.5 万张卡图（约 8–12 分钟），之后的构建命中缓存只需几分钟。
 
@@ -200,6 +200,7 @@ npx vitest run && npm run build && npm run test:e2e
 - **需要同步更新的地方**（卡牌/脚本数量变化时）：首页断言 `tests/e2e/run-e2e.mjs` 中的「数据库卡牌 / 效果脚本」总数；`README.md`、`docs/TEST_REPORT.md`、`THIRD_PARTY_NOTICES.md` 与 `PLAN.md` 中的数量与提交号；`docs/DATA_COVERAGE.md` 与 `reports/*.json` 由 `npm run data:check` / `images:fetch` 自动重写。
 - **禁限卡表变化**：若新 LFLists 或 Master Duel 卡表使内置示例卡组合规性变化，`tests/unit/presets.test.ts`（仅校验 OCG）会报错，按需调整 `src/decks/presets.ts`；`tests/unit/decks.test.ts` 只校验 `MasterDuel` 条目存在且规则值合法（0/1/2），不硬编码具体卡。
 - **只改固定提交并推送也可以**：推送到 `main` 后 GitHub Actions 会自动重新拉取（`vendor/` 缓存按提交哈希隔离）、重建数据、跑单元/集成测试、补下载卡图并用新 base 版本重新部署；但工作流不运行 E2E，建议本地跑一次 `npm run test:e2e` 并先更新数量断言。
+- **定时自动更新**：工作流另有 `schedule: cron '0 16 */3 * *'`（每 3 天北京时间 00:00）与手动 `workflow_dispatch`（`update_upstream` 默认 true）：自动把 4 个 GitHub 上游固定提交更新到最新、重拉数据与卡图（新卡只补下载缺失卡图）、实时抓取 Master Duel 禁限卡表、跑单元/集成测试并重新部署；上游无变化时产物与版本保持一致。
 
 ### 7.2 升级决斗引擎（ocgcore-wasm）
 

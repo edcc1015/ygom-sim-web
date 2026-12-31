@@ -10,7 +10,16 @@ name: Deploy to GitHub Pages
 on:
   push:
     branches: [main]
+  # 每 3 天凌晨 00:00（北京时间 UTC+8）自动更新全部上游数据并重新部署：
+  # UTC 16:00（前一天）= 北京时间次日 00:00；在 UTC 日期 1/4/7/… 触发，即北京时间 2/5/8/… 凌晨 0 点。
+  schedule:
+    - cron: '0 16 */3 * *'
   workflow_dispatch:
+    inputs:
+      update_upstream:
+        description: '先检查并更新上游固定提交（新卡/脚本/禁限卡表/文本）'
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -38,6 +47,15 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends python3-pil
+
+      - name: Check & update upstream sources (scheduled auto-update)
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.update_upstream)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # 定时/手动触发时自动把 CardScripts / BabelCDB / LFLists / mycard 固定提交跟到最新；
+          # Master Duel 禁限卡表由后续 fetch-vendor.sh 中的 scripts/fetch-lflists.mjs 实时抓取。
+          node scripts/check-upstream.mjs --update
 
       - name: Cache upstream vendor data (按固定提交版本隔离)
         uses: actions/cache@v4

@@ -136,6 +136,10 @@ async function waitPickItem(page, text, timeout = 6000) {
   }
 }
 
+async function safeEnabled(loc) {
+  try { return await loc.isEnabled({ timeout: 500 }) } catch { return false }
+}
+
 async function openLogText(page) {
   await page.locator('.duel-top button[aria-label="日志"]').click()
   await page.locator('.sheet .log-list').waitFor({ timeout: 4000 })
@@ -490,11 +494,11 @@ async function scenarioA(browser) {
       if (await pick('火焰操纵者', 'm1')) continue
       if (await pick('传说的剑豪 正树', 'm2')) continue
       const done = panel.locator('.btn.primary', { hasText: '完成选择' })
-      if (await done.count() && await done.first().isEnabled() && !tried.has('done')) { tried.add('done'); await done.first().click(); await page.waitForTimeout(420); continue }
+      if (await done.count() && await safeEnabled(done.first()) && !tried.has('done')) { tried.add('done'); await done.first().click(); await page.waitForTimeout(420); continue }
       const posAtk = panel.locator('.pick-item', { hasText: '表侧攻击表示' })
       if (await posAtk.count()) { await posAtk.first().click(); await page.waitForTimeout(420); continue }
       const confirmBtn = panel.locator('.btn.primary', { hasText: '确认选择' })
-      if (await confirmBtn.count() && await confirmBtn.first().isEnabled() && !tried.has('confirm')) { tried.add('confirm'); await confirmBtn.first().click(); await page.waitForTimeout(420); continue }
+      if (await confirmBtn.count() && await safeEnabled(confirmBtn.first()) && !tried.has('confirm')) { tried.add('confirm'); await confirmBtn.first().click(); await page.waitForTimeout(420); continue }
       const hl = page.locator('.duel-cell.highlight').first()
       if (await hl.count() && !tried.has('place')) { tried.add('place'); await hl.click(); await page.waitForTimeout(420); continue }
       await page.waitForTimeout(350)
@@ -627,6 +631,24 @@ async function scenarioB(browser) {
       if (idle) break
     }
     await waitIdlePrompt(page, 20000)
+    // 连锁动画（MD 风格）：效果被无效（C1 增援）→ 连锁处理（C1）→ 连锁处理完毕，右侧堆叠显示 C1+C2
+    const overlay = page.locator('[data-testid="chain-fx-overlay"]')
+    const disabled = page.locator('[data-testid="chain-fx-disabled"]')
+    await disabled.waitFor({ timeout: 10000 })
+    const disabledText = (await disabled.innerText()).replace(/\n+/g, ' | ')
+    assert(disabledText.includes('效果被无效') && disabledText.includes('增援'), `应显示增援效果被无效动画：${disabledText.slice(0, 120)}`)
+    const fxLinks = await page.locator('[data-testid="chain-fx-link"]').count()
+    assert(fxLinks === 2, `连锁动画右侧应显示 C1、C2 两个连锁堆叠，实际 ${fxLinks}`)
+    await page.waitForTimeout(100)
+    await shot(page, '13c-chain-fx-invalid-390x844')
+    const resolve = page.locator('[data-testid="chain-fx-resolve"]')
+    await resolve.waitFor({ timeout: 10000 })
+    const resolveLink = await resolve.getAttribute('data-chain-link')
+    assert(resolveLink === '1', `增援被无效后应处理连锁 1（增援），实际 C${resolveLink}`)
+    await page.waitForTimeout(80)
+    await shot(page, '13d-chain-fx-resolve-390x844')
+    await page.locator('[data-testid="chain-fx-end"]').waitFor({ timeout: 10000 })
+    await overlay.waitFor({ state: 'detached', timeout: 6000 }).catch(() => {})
     const log = await openLogText(page)
     assert(log.includes('连锁 2') && log.includes('灰流丽'), '日志缺少灰流丽连锁记录')
     assert(log.includes('被无效'), '日志缺少效果被无效记录')
@@ -957,11 +979,11 @@ async function scenarioF(browser) {
       if (await pick('废品同调士', 'm1')) continue
       if (await pick('火焰毒蛇', 'm2')) continue
       const done = panel.locator('.btn.primary', { hasText: '完成选择' })
-      if (await done.count() && await done.first().isEnabled() && !tried.has('done')) { tried.add('done'); await done.first().click(); await page.waitForTimeout(420); continue }
+      if (await done.count() && await safeEnabled(done.first()) && !tried.has('done')) { tried.add('done'); await done.first().click(); await page.waitForTimeout(420); continue }
       const posAtk = panel.locator('.pick-item', { hasText: '表侧攻击表示' })
       if (await posAtk.count()) { await posAtk.first().click(); await page.waitForTimeout(420); continue }
       const confirmBtn = panel.locator('.btn.primary', { hasText: '确认选择' })
-      if (await confirmBtn.count() && await confirmBtn.first().isEnabled() && !tried.has('confirm')) { tried.add('confirm'); await confirmBtn.first().click(); await page.waitForTimeout(420); continue }
+      if (await confirmBtn.count() && await safeEnabled(confirmBtn.first()) && !tried.has('confirm')) { tried.add('confirm'); await confirmBtn.first().click(); await page.waitForTimeout(420); continue }
       const hl = page.locator('.duel-cell.highlight').first()
       if (await hl.count() && !tried.has('place')) { tried.add('place'); await hl.click(); await page.waitForTimeout(420); continue }
       await page.waitForTimeout(300)
@@ -1154,9 +1176,9 @@ async function scenarioG(browser) {
       if (await pick('成长的鳞茎', 'target')) continue
       if (await pick('表侧攻击表示', 'pos')) continue
       const confirmBtn = panel.locator('.btn.primary', { hasText: '确认选择' })
-      if (await confirmBtn.count() && await confirmBtn.first().isEnabled() && !tried.has('confirm')) { tried.add('confirm'); await confirmBtn.first().click(); await page.waitForTimeout(420); continue }
+      if (await confirmBtn.count() && await safeEnabled(confirmBtn.first()) && !tried.has('confirm')) { tried.add('confirm'); await confirmBtn.first().click(); await page.waitForTimeout(420); continue }
       const done = panel.locator('.btn.primary', { hasText: '完成选择' })
-      if (await done.count() && await done.first().isEnabled() && !tried.has('done')) { tried.add('done'); await done.first().click(); await page.waitForTimeout(420); continue }
+      if (await done.count() && await safeEnabled(done.first()) && !tried.has('done')) { tried.add('done'); await done.first().click(); await page.waitForTimeout(420); continue }
       const hl = page.locator('.duel-cell.highlight').first()
       if (await hl.count() && !tried.has('place')) { tried.add('place'); await hl.click(); await page.waitForTimeout(420); continue }
       await page.waitForTimeout(320)
@@ -1227,7 +1249,7 @@ async function scenarioH(browser) {
       const posAtk = panel.locator('.pick-item', { hasText: '表侧攻击表示' })
       if (await posAtk.count() && !tried.has('pos')) { tried.add('pos'); await posAtk.first().click(); await page.waitForTimeout(380); continue }
       const confirmBtn = panel.locator('.btn.primary', { hasText: '确认选择' })
-      if (await confirmBtn.count() && await confirmBtn.first().isEnabled() && !tried.has('confirm')) { tried.add('confirm'); await confirmBtn.first().click(); await page.waitForTimeout(380); continue }
+      if (await confirmBtn.count() && await safeEnabled(confirmBtn.first()) && !tried.has('confirm')) { tried.add('confirm'); await confirmBtn.first().click(); await page.waitForTimeout(380); continue }
       const hl = page.locator('.duel-cell.highlight').first()
       if (await hl.count() && !tried.has('place')) { tried.add('place'); await hl.click(); await page.waitForTimeout(380); continue }
       await page.waitForTimeout(300)
@@ -1537,7 +1559,7 @@ async function scenarioJ(browser) {
       const posAtk = panel.locator('.pick-item', { hasText: '表侧攻击表示' })
       if (await posAtk.count() && !tried.has('pos')) { tried.add('pos'); await posAtk.first().click(); await page.waitForTimeout(380); continue }
       const confirmBtn = panel.locator('.btn.primary', { hasText: '确认选择' })
-      if (await confirmBtn.count() && await confirmBtn.first().isEnabled() && !tried.has('confirm')) { tried.add('confirm'); await confirmBtn.first().click(); await page.waitForTimeout(380); continue }
+      if (await confirmBtn.count() && await safeEnabled(confirmBtn.first()) && !tried.has('confirm')) { tried.add('confirm'); await confirmBtn.first().click(); await page.waitForTimeout(380); continue }
       const hl = page.locator('.duel-cell.highlight').first()
       if (await hl.count() && !tried.has('place')) { tried.add('place'); await hl.click(); await page.waitForTimeout(380); continue }
       await page.waitForTimeout(300)
