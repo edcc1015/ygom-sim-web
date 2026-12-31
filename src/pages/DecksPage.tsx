@@ -1,3 +1,4 @@
+import { Icon } from '../components/Icon'
 import { useEffect, useMemo, useState } from 'react'
 import { useAppStore } from '../app/app-store'
 import { navigate } from '../app/router'
@@ -103,9 +104,9 @@ export function DecksPage() {
   return (
     <div className="page">
       <div className="page-header">
-        <button type="button" className="btn ghost icon" aria-label="返回首页" onClick={() => navigate('/')}>‹</button>
+        <button type="button" className="btn ghost icon" aria-label="返回首页" onClick={() => navigate('/')}><Icon name="chevron-left" size={18} /></button>
         <h1>卡组管理</h1>
-        <button type="button" className="btn primary sm" data-testid="new-deck-btn" onClick={() => { void handleNew() }}>＋ 新建</button>
+        <button type="button" className="btn primary sm" data-testid="new-deck-btn" onClick={() => { void handleNew() }}><Icon name="plus" size={16} />新建</button>
       </div>
 
       <div className="page-body">
@@ -119,12 +120,12 @@ export function DecksPage() {
 
         {!loaded ? (
           <div className="empty">
-            <div className="big">🗂️</div>
+            <div className="big"><Icon name="layers" size={32} /></div>
             <div>正在读取卡组…</div>
           </div>
         ) : decks.length === 0 ? (
           <div className="empty">
-            <div className="big">🗂️</div>
+            <div className="big"><Icon name="layers" size={32} /></div>
             <div style={{ fontWeight: 700, color: 'var(--text)' }}>还没有卡组</div>
             <div className="small">
               {loadError ? `读取卡组时出错：${loadError}。可以重试或新建卡组。` : '新建一个空白卡组开始构筑，导入 YDK / 卡组文本，或一键导入内置示例卡组。'}
@@ -169,7 +170,7 @@ export function DecksPage() {
                       aria-label={`${d.name} 的更多操作`}
                       data-testid="deck-more-btn"
                       onClick={() => setMenuDeck(d)}
-                    >⋯</button>
+                    ><Icon name="more" size={16} /></button>
                   </div>
                 )
               })}
@@ -193,7 +194,7 @@ export function DecksPage() {
                 setRenameDeck(menuDeck)
                 setMenuDeck(null)
               }}
-            >✎ 重命名</button>
+            ><Icon name="edit" size={16} />重命名</button>
             <button
               type="button"
               className="btn block deck-press"
@@ -208,7 +209,7 @@ export function DecksPage() {
                 setDeleteDeck(menuDeck)
                 setMenuDeck(null)
               }}
-            >🗑 删除卡组</button>
+            ><Icon name="trash" size={16} />删除卡组</button>
           </div>
         )}
       </Sheet>

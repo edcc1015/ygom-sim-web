@@ -513,10 +513,10 @@ export function DeckImportSheet(props: DeckImportSheetProps) {
             )}
             {allErrors.length > 0 && (
               <div style={{ marginTop: 8 }}>
-                <div className="tiny" style={{ color: '#ff8b96', fontWeight: 700, marginBottom: 4 }}>错误（{allErrors.length}）</div>
+                <div className="tiny" style={{ color: '#ef9a9d', fontWeight: 700, marginBottom: 4 }}>错误（{allErrors.length}）</div>
                 <ul className="deck-issue-list">
                   {allErrors.slice(0, 12).map((m, i) => (
-                    <li key={i} className="small" style={{ color: '#ffb3ba' }}>· {m}</li>
+                    <li key={i} className="small" style={{ color: '#ef9a9d' }}>· {m}</li>
                   ))}
                   {allErrors.length > 12 && <li className="tiny mute">… 还有 {allErrors.length - 12} 条</li>}
                 </ul>
@@ -527,7 +527,7 @@ export function DeckImportSheet(props: DeckImportSheetProps) {
                 <div className="tiny" style={{ color: 'var(--gold)', fontWeight: 700, marginBottom: 4 }}>警告（{parsed.warnings.length}）</div>
                 <ul className="deck-issue-list">
                   {parsed.warnings.slice(0, 12).map((m, i) => (
-                    <li key={i} className="small" style={{ color: '#ffe1a3' }}>· {m}</li>
+                    <li key={i} className="small" style={{ color: '#e3b765' }}>· {m}</li>
                   ))}
                   {parsed.warnings.length > 12 && <li className="tiny mute">… 还有 {parsed.warnings.length - 12} 条</li>}
                 </ul>

@@ -1,3 +1,4 @@
+import { Icon } from '../components/Icon'
 import { useEffect, useMemo, useState } from 'react'
 import { useAppStore } from '../app/app-store'
 import { navigate } from '../app/router'
@@ -148,7 +149,7 @@ export function PracticeSetupPage() {
   if (!draft) {
     return (
       <div className="page">
-        <div className="page-header"><button className="btn ghost icon" onClick={() => navigate('/')}>‹</button><h1>练习设置</h1></div>
+        <div className="page-header"><button className="btn ghost icon" onClick={() => navigate('/')}><Icon name="chevron-left" size={18} /></button><h1>练习设置</h1></div>
         <div className="empty"><div>正在准备卡组列表…</div></div>
       </div>
     )
@@ -207,13 +208,13 @@ export function PracticeSetupPage() {
         <div className="chips">
           {list.map((code, i) => (
             <button key={`${code}-${i}`} className="chip chip-btn active" onClick={() => setList(list.filter((_, j) => j !== i))} title="点击移除">
-              {db.name(code)} ✕
+              {db.name(code)} <Icon name="x" size={12} />
             </button>
           ))}
           {list.length === 0 && <span className="tiny mute">未指定：全部 {draft.handSize} 张随机抽取</span>}
         </div>
         <div className="btn-row" style={{ marginTop: 8 }}>
-          <button className="btn sm" disabled={list.length >= draft.handSize} onClick={() => setPicker(which)}>＋ 选择卡牌</button>
+          <button className="btn sm" disabled={list.length >= draft.handSize} onClick={() => setPicker(which)}><Icon name="plus" size={16} />选择卡牌</button>
           {list.length > 0 && <button className="btn sm ghost" onClick={() => setList([])}>清空</button>}
         </div>
         {which === 'opp' && draft.opponentMode === 'handtrap' && (
@@ -221,7 +222,7 @@ export function PracticeSetupPage() {
             <div className="tiny muted" style={{ marginBottom: 4 }}>快速添加常见手坑：</div>
             <div className="chips">
               {HANDTRAP_QUICK.filter((h) => db.has(h.code)).map((h) => (
-                <button key={h.code} className="chip chip-btn" onClick={() => addCustom('opp', h.code)}>＋ {h.name}</button>
+                <button key={h.code} className="chip chip-btn" onClick={() => addCustom('opp', h.code)}><Icon name="plus" size={14} />{h.name}</button>
               ))}
             </div>
           </div>
@@ -234,7 +235,7 @@ export function PracticeSetupPage() {
   return (
     <div className="page">
       <div className="page-header">
-        <button className="btn ghost icon" aria-label="返回" onClick={() => navigate('/')}>‹</button>
+        <button className="btn ghost icon" aria-label="返回" onClick={() => navigate('/')}><Icon name="chevron-left" size={18} /></button>
         <h1>练习设置</h1>
       </div>
       <div className="page-body">
@@ -267,7 +268,7 @@ export function PracticeSetupPage() {
             </div>
           </div>
           <div className="row between">
-            <div><div style={{ fontWeight: 600 }}>初始手牌张数</div><div className="tiny muted">双方起手各抽取的卡牌数</div></div>
+            <div><div style={{ fontWeight: 500 }}>初始手牌张数</div><div className="tiny muted">双方起手各抽取的卡牌数</div></div>
             <Stepper value={draft.handSize} min={1} max={15} onChange={(v) => update({ handSize: v })} suffix=" 张" />
           </div>
           <div className="form-grid">

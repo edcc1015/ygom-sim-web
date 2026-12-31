@@ -1,3 +1,4 @@
+import { Icon } from '../components/Icon'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAppStore } from '../app/app-store'
 import { navigate } from '../app/router'
@@ -469,11 +470,11 @@ export function DeckEditorPage(props: { deckId: string }) {
     return (
       <div className="page">
         <div className="page-header">
-          <button type="button" className="btn ghost icon" aria-label="返回卡组管理" onClick={() => navigate('/decks')}>‹</button>
+          <button type="button" className="btn ghost icon" aria-label="返回卡组管理" onClick={() => navigate('/decks')}><Icon name="chevron-left" size={18} /></button>
           <h1>{notFound ? '卡组不存在' : '卡组编辑'}</h1>
         </div>
         <div className="empty">
-          <div className="big">{notFound ? '🃏' : '⏳'}</div>
+          <div className="big"><Icon name={notFound ? 'cards' : 'clock'} size={32} /></div>
           <div>{notFound ? '未找到该卡组，可能已被删除。' : '正在读取卡组…'}</div>
           {notFound && <button type="button" className="btn primary" onClick={() => navigate('/decks')}>返回卡组管理</button>}
         </div>
@@ -660,7 +661,7 @@ export function DeckEditorPage(props: { deckId: string }) {
   return (
     <div className="page">
       <div className="page-header">
-        <button type="button" className="btn ghost icon" aria-label="返回卡组管理" onClick={() => { void handleBack() }}>‹</button>
+        <button type="button" className="btn ghost icon" aria-label="返回卡组管理" onClick={() => { void handleBack() }}><Icon name="chevron-left" size={18} /></button>
         <button
           type="button"
           data-testid="deck-name"
@@ -672,12 +673,12 @@ export function DeckEditorPage(props: { deckId: string }) {
           }}
         >
           <span className="ellipsis" style={{ fontWeight: 700, fontSize: 15.5, maxWidth: '100%' }}>
-            {deck.name} <span className="mute" style={{ fontWeight: 400, fontSize: 12 }}>✎</span>
+            {deck.name} <span className="mute" style={{ fontWeight: 400, fontSize: 12, display: 'inline-flex' }}><Icon name="edit" size={12} /></span>
           </span>
           <span
             className="tiny mute"
             data-testid="save-status"
-            style={{ color: saveStatus === 'error' ? '#ff8b96' : undefined }}
+            style={{ color: saveStatus === 'error' ? '#ef9a9d' : undefined }}
           >{saveLabel}</span>
         </button>
         <button
@@ -689,7 +690,7 @@ export function DeckEditorPage(props: { deckId: string }) {
             setMenuView('main')
             setMenuOpen(true)
           }}
-        >☰</button>
+        ><Icon name="menu" size={18} /></button>
       </div>
 
       <div className="deck-stats deck-stats-wrap">
@@ -778,7 +779,7 @@ export function DeckEditorPage(props: { deckId: string }) {
             resetKey={resetKey}
             empty={
               <div className="empty">
-                <div className="big">🔍</div>
+                <div className="big"><Icon name="search" size={32} /></div>
                 <div>没有找到匹配的卡牌</div>
                 <div className="tiny mute">试试更换关键词或清除部分筛选条件</div>
               </div>
@@ -815,14 +816,14 @@ export function DeckEditorPage(props: { deckId: string }) {
                     data-testid="card-info-btn"
                     aria-label={`${name} 的卡牌详情`}
                     onClick={() => setDetailCode(code)}
-                  >ⓘ</button>
+                  ><Icon name="info" size={16} /></button>
                   <button
                     type="button"
                     className="add-btn"
                     data-testid="add-card-btn"
                     aria-label={`将 ${name} 加入卡组`}
                     onClick={() => handleAdd(code)}
-                  >＋</button>
+                  ><Icon name="plus" size={16} /></button>
                 </div>
               )
             }}
@@ -834,11 +835,11 @@ export function DeckEditorPage(props: { deckId: string }) {
             <div className="small muted ellipsis">
               {SECTION_LABELS[tab]} · {deck[tab].length} 张 · 同名卡上限 {maxCopiesLabel(legalityMode, unlimitedMaxCopies)}
             </div>
-            <button type="button" className="btn xs" style={{ flex: 'none' }} onClick={() => setTab('search')}>＋ 添加卡牌</button>
+            <button type="button" className="btn xs" style={{ flex: 'none' }} onClick={() => setTab('search')}><Icon name="plus" size={16} />添加卡牌</button>
           </div>
           {rowGroups.length === 0 ? (
             <div className="empty">
-              <div className="big">{tab === 'main' ? '🃏' : tab === 'extra' ? '✨' : '🎒'}</div>
+              <div className="big"><Icon name={tab === 'main' ? 'cards' : tab === 'extra' ? 'layers' : 'package'} size={32} /></div>
               <div>{EMPTY_HINTS[tab]}</div>
               <button type="button" className="btn primary" onClick={() => setTab('search')}>去「添加卡牌」</button>
             </div>
@@ -868,20 +869,20 @@ export function DeckEditorPage(props: { deckId: string }) {
                       data-testid="count-minus"
                       aria-label={`减少一张 ${db.name(g.code)}`}
                       onClick={() => changeCount(g.code, tab, -1)}
-                    >−</button>
+                    ><Icon name="minus" size={16} /></button>
                     <span className="cnt">{g.count}</span>
                     <button
                       type="button"
                       data-testid="count-plus"
                       aria-label={`增加一张 ${db.name(g.code)}`}
                       onClick={() => changeCount(g.code, tab, 1)}
-                    >＋</button>
+                    ><Icon name="plus" size={16} /></button>
                     <button
                       type="button"
                       data-testid="row-more"
                       aria-label={`${db.name(g.code)} 的更多操作`}
                       onClick={() => setRowMenu({ code: g.code, section: tab })}
-                    >⋯</button>
+                    ><Icon name="more" size={16} /></button>
                   </div>
                 </div>
               ))}
@@ -909,7 +910,7 @@ export function DeckEditorPage(props: { deckId: string }) {
                     moveRow(rowMenu.code, rowMenu.section, -1)
                     setRowMenu(null)
                   }}
-                >↑ 上移一位</button>
+                ><Icon name="chevron-up" size={16} />上移一位</button>
                 <button
                   type="button"
                   className="btn block deck-press"
@@ -919,7 +920,7 @@ export function DeckEditorPage(props: { deckId: string }) {
                     moveRow(rowMenu.code, rowMenu.section, 1)
                     setRowMenu(null)
                   }}
-                >↓ 下移一位</button>
+                ><Icon name="chevron-down" size={16} />下移一位</button>
                 <button
                   type="button"
                   className="btn block danger deck-press"
@@ -928,7 +929,7 @@ export function DeckEditorPage(props: { deckId: string }) {
                     removeOne(rowMenu.code, rowMenu.section)
                     setRowMenu(null)
                   }}
-                >✕ 移除一张</button>
+                ><Icon name="x" size={16} />移除一张</button>
                 <button
                   type="button"
                   className="btn block deck-press"
@@ -937,7 +938,7 @@ export function DeckEditorPage(props: { deckId: string }) {
                     setRowMenu(null)
                     setDetailCode(c)
                   }}
-                >ⓘ 查看卡牌详情</button>
+                ><Icon name="info" size={16} />查看卡牌详情</button>
               </div>
             </div>
           )
@@ -993,8 +994,8 @@ export function DeckEditorPage(props: { deckId: string }) {
             <div
               className="card-box small"
               style={report.ok
-                ? { color: 'var(--green)', borderColor: 'rgba(61, 220, 151, 0.4)' }
-                : { color: '#ffb3ba', borderColor: 'rgba(255, 93, 108, 0.45)' }}
+                ? { color: 'var(--green)', borderColor: 'rgba(76, 195, 138, 0.4)' }
+                : { color: '#ef9a9d', borderColor: 'rgba(229, 72, 77, 0.42)' }}
             >
               {report.ok
                 ? `✓ 符合「${MODE_LABELS[legalityMode]}」的构筑要求${report.warnings.length > 0 ? `，另有 ${report.warnings.length} 条提醒` : ''}。`
@@ -1002,15 +1003,15 @@ export function DeckEditorPage(props: { deckId: string }) {
             </div>
             {report.errors.length > 0 && (
               <div>
-                <div className="section-title" style={{ color: '#ff8b96', margin: '4px 2px 6px' }}>错误 · {report.errors.length} 项</div>
+                <div className="section-title" style={{ color: '#ef9a9d', margin: '4px 2px 6px' }}>错误 · {report.errors.length} 项</div>
                 <div className="list" style={{ gap: 6 }}>
                   {report.errors.map((e, i) => (
                     <div
                       key={`err-${i}`}
                       className="list-row"
-                      style={{ padding: '8px 10px', background: 'rgba(255, 93, 108, 0.09)', borderColor: 'rgba(255, 93, 108, 0.4)' }}
+                      style={{ padding: '8px 10px', background: 'rgba(229, 72, 77, 0.08)', borderColor: 'rgba(229, 72, 77, 0.36)' }}
                     >
-                      <span className="small" style={{ color: '#ffb3ba', lineHeight: 1.5 }}>{e.message}</span>
+                      <span className="small" style={{ color: '#ef9a9d', lineHeight: 1.5 }}>{e.message}</span>
                     </div>
                   ))}
                 </div>
@@ -1024,9 +1025,9 @@ export function DeckEditorPage(props: { deckId: string }) {
                     <div
                       key={`warn-${i}`}
                       className="list-row"
-                      style={{ padding: '8px 10px', background: 'rgba(255, 200, 87, 0.08)', borderColor: 'rgba(255, 200, 87, 0.38)' }}
+                      style={{ padding: '8px 10px', background: 'rgba(210, 160, 74, 0.08)', borderColor: 'rgba(210, 160, 74, 0.4)' }}
                     >
-                      <span className="small" style={{ color: '#ffe1a3', lineHeight: 1.5 }}>{w.message}</span>
+                      <span className="small" style={{ color: '#e3b765', lineHeight: 1.5 }}>{w.message}</span>
                     </div>
                   ))}
                 </div>
@@ -1058,11 +1059,11 @@ export function DeckEditorPage(props: { deckId: string }) {
                   onClick={() => applySort(o.key)}
                 >
                   <span className="grow">{o.zh}</span>
-                  <span className="mute">›</span>
+                  <Icon name="chevron-right" size={16} className="mute" />
                 </button>
               ))}
             </div>
-            <button type="button" className="btn ghost" data-testid="menu-sort-back" onClick={() => setMenuView('main')}>‹ 返回</button>
+            <button type="button" className="btn ghost" data-testid="menu-sort-back" onClick={() => setMenuView('main')}><Icon name="chevron-left" size={16} />返回</button>
           </div>
         ) : (
           <div className="col">
@@ -1075,13 +1076,13 @@ export function DeckEditorPage(props: { deckId: string }) {
                   setMenuOpen(false)
                   setRenameOpen(true)
                 }}
-              ><span>✎</span><span className="grow">重命名</span><span className="mute">›</span></button>
+              ><Icon name="edit" size={16} /><span className="grow">重命名</span><Icon name="chevron-right" size={16} className="mute" /></button>
               <button
                 type="button"
                 className="list-row deck-press"
                 data-testid="menu-duplicate"
                 onClick={() => { void handleDuplicate() }}
-              ><span>⧉</span><span className="grow">复制卡组</span><span className="mute">›</span></button>
+              ><Icon name="copy" size={16} /><span className="grow">复制卡组</span><Icon name="chevron-right" size={16} className="mute" /></button>
               <button
                 type="button"
                 className="list-row deck-press"
@@ -1090,7 +1091,7 @@ export function DeckEditorPage(props: { deckId: string }) {
                   setMenuOpen(false)
                   setDeleteOpen(true)
                 }}
-              ><span>🗑</span><span className="grow" style={{ color: '#ff8b96' }}>删除卡组</span><span className="mute">›</span></button>
+              ><Icon name="trash" size={16} /><span className="grow" style={{ color: '#ef9a9d' }}>删除卡组</span><Icon name="chevron-right" size={16} className="mute" /></button>
             </div>
 
             <div className="section-title" style={{ margin: '6px 2px 0' }}>导入 / 导出</div>
@@ -1103,7 +1104,7 @@ export function DeckEditorPage(props: { deckId: string }) {
                   setMenuOpen(false)
                   setImportMode('ydk')
                 }}
-              ><span className="grow">导入 YDK（替换当前卡组）</span><span className="mute">›</span></button>
+              ><span className="grow">导入 YDK（替换当前卡组）</span><Icon name="chevron-right" size={16} className="mute" /></button>
               <button
                 type="button"
                 className="list-row deck-press"
@@ -1112,7 +1113,7 @@ export function DeckEditorPage(props: { deckId: string }) {
                   setMenuOpen(false)
                   setImportMode('text')
                 }}
-              ><span className="grow">导入卡组文本（替换当前卡组）</span><span className="mute">›</span></button>
+              ><span className="grow">导入卡组文本（替换当前卡组）</span><Icon name="chevron-right" size={16} className="mute" /></button>
               <button
                 type="button"
                 className="list-row deck-press"
@@ -1121,25 +1122,25 @@ export function DeckEditorPage(props: { deckId: string }) {
                   setMenuOpen(false)
                   setImportMode('ydke')
                 }}
-              ><span className="grow">导入 YDKE 卡组码（替换当前卡组）</span><span className="mute">›</span></button>
+              ><span className="grow">导入 YDKE 卡组码（替换当前卡组）</span><Icon name="chevron-right" size={16} className="mute" /></button>
               <button
                 type="button"
                 className="list-row deck-press"
                 data-testid="menu-export-ydk"
                 onClick={() => openExport('ydk')}
-              ><span className="grow">导出 YDK</span><span className="mute">›</span></button>
+              ><span className="grow">导出 YDK</span><Icon name="chevron-right" size={16} className="mute" /></button>
               <button
                 type="button"
                 className="list-row deck-press"
                 data-testid="menu-export-text"
                 onClick={() => openExport('text')}
-              ><span className="grow">导出卡组文本</span><span className="mute">›</span></button>
+              ><span className="grow">导出卡组文本</span><Icon name="chevron-right" size={16} className="mute" /></button>
               <button
                 type="button"
                 className="list-row deck-press"
                 data-testid="menu-export-ydke"
                 onClick={() => openExport('ydke')}
-              ><span className="grow">导出 YDKE 卡组码</span><span className="mute">›</span></button>
+              ><span className="grow">导出 YDKE 卡组码</span><Icon name="chevron-right" size={16} className="mute" /></button>
             </div>
 
             <div className="section-title" style={{ margin: '6px 2px 0' }}>整理 / 保存 / 练习</div>
@@ -1149,7 +1150,7 @@ export function DeckEditorPage(props: { deckId: string }) {
                 className="list-row deck-press"
                 data-testid="menu-sort"
                 onClick={() => setMenuView('sort')}
-              ><span className="grow">排序主卡组</span><span className="mute">›</span></button>
+              ><span className="grow">排序主卡组</span><Icon name="chevron-right" size={16} className="mute" /></button>
               <button
                 type="button"
                 className="list-row deck-press"
@@ -1161,7 +1162,7 @@ export function DeckEditorPage(props: { deckId: string }) {
                 className="list-row deck-press"
                 data-testid="menu-to-practice"
                 onClick={() => { void handlePractice() }}
-              ><span className="grow">以此卡组开始练习</span><span className="mute">›</span></button>
+              ><span className="grow">以此卡组开始练习</span><Icon name="chevron-right" size={16} className="mute" /></button>
             </div>
           </div>
         )}

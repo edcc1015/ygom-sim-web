@@ -2,11 +2,11 @@
 
 /* 统计条内的 chip 不参与压缩；窄屏放不下时换行，保证合法性状态始终可见 */
 .deck-stats > * { flex: none; }
-.deck-stats.deck-stats-wrap { flex-wrap: wrap; overflow-x: visible; row-gap: 6px; }
+.deck-stats.deck-stats-wrap { flex-wrap: wrap; overflow-x: visible; row-gap: 8px; }
 
 /* 编辑器分节标签：略微收紧间距，使 4 个标签在 360px 宽度下完整可见 */
-.tabs.deck-tabs { padding: 6px 8px 0; gap: 2px; }
-.tabs.deck-tabs button { padding: 9px 8px 10px; font-size: 13px; }
+.tabs.deck-tabs { padding: 0 8px; gap: 2px; }
+.tabs.deck-tabs button { padding: 12px 8px 10px; font-size: 13px; }
 .tabs.deck-tabs .badge { margin-left: 3px; }
 
 /* 卡组管理列表行：整行容器 + 内部主按钮 + 右侧「⋯」按钮 */
@@ -17,32 +17,32 @@
   padding: 4px 4px 4px 12px;
   background: transparent; border: 0; color: inherit; text-align: left; border-radius: 10px;
   touch-action: manipulation;
-  transition: transform 0.08s ease, opacity 0.12s ease;
+  transition: transform 120ms cubic-bezier(0.22, 1, 0.36, 1), opacity 140ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .deck-list-main:active { transform: scale(0.985); opacity: 0.85; }
 .deck-row-more { flex: none; width: 34px; min-height: 34px; font-size: 18px; line-height: 1; padding: 0; }
 
 /* 搜索结果的整行添加按钮（放在 .result-row 内，与 ⓘ / ＋ 并列，避免按钮嵌套） */
-.deck-result-row { transition: border-color 0.12s ease; }
+.deck-result-row { transition: border-color 140ms cubic-bezier(0.22, 1, 0.36, 1); }
 .deck-result-row:active { border-color: var(--accent); }
 .deck-result-main {
   flex: 1; min-width: 0; height: 100%;
   display: flex; align-items: center; gap: 8px;
   padding: 0; border: 0; background: transparent; color: inherit; text-align: left;
   border-radius: 8px; touch-action: manipulation;
-  transition: transform 0.08s ease, opacity 0.12s ease;
+  transition: transform 120ms cubic-bezier(0.22, 1, 0.36, 1), opacity 140ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .deck-result-main:active { transform: scale(0.97); opacity: 0.85; }
 .deck-result-info { flex: none; width: 30px; min-height: 30px; height: 30px; padding: 0; border-radius: 8px; font-size: 13px; }
-.result-row .add-btn { touch-action: manipulation; transition: transform 0.08s ease, background 0.15s ease, border-color 0.15s ease; }
-.result-row .add-btn:active { transform: scale(0.86); background: rgba(79, 140, 255, 0.45); border-color: #9cc0ff; }
+.result-row .add-btn { touch-action: manipulation; transition: transform 120ms cubic-bezier(0.22, 1, 0.36, 1), background-color 140ms cubic-bezier(0.22, 1, 0.36, 1), border-color 140ms cubic-bezier(0.22, 1, 0.36, 1); }
+.result-row .add-btn:active { transform: scale(0.94); background: rgba(210, 160, 74, 0.3); border-color: rgba(210, 160, 74, 0.7); }
 
 /* 计数控制与卡片行操作按钮的按压反馈 */
-.deck-card-row .ops button { touch-action: manipulation; transition: transform 0.08s ease, background 0.12s ease; }
-.deck-card-row .ops button:active:not(:disabled) { transform: scale(0.9); background: var(--line); }
+.deck-card-row .ops button { touch-action: manipulation; transition: transform 120ms cubic-bezier(0.22, 1, 0.36, 1), background-color 140ms cubic-bezier(0.22, 1, 0.36, 1); }
+.deck-card-row .ops button:active:not(:disabled) { transform: scale(0.94); background: var(--panel-2); }
 
 /* 弹层内列表按钮的按压反馈 */
-.deck-press { touch-action: manipulation; transition: transform 0.08s ease; }
+.deck-press { touch-action: manipulation; transition: transform 120ms cubic-bezier(0.22, 1, 0.36, 1); }
 .deck-press:active { transform: scale(0.985); }
 
 /* 解析预览中的提示列表 */

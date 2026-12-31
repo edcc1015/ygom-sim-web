@@ -3,11 +3,12 @@ import { useAppStore } from '../app/app-store'
 import { navigate } from '../app/router'
 import { useDecksStore } from '../decks/deck-store'
 import { toast } from '../components/Toast'
+import { Icon } from '../components/Icon'
+import { DuelPreview } from '../components/DuelPreview'
 
 export function HomePage() {
   const version = useAppStore((s) => s.version)
-  const initInfo = null as null | unknown
-  void initInfo
+  const db = useAppStore((s) => s.db)
   const decks = useDecksStore((s) => s.decks)
   const decksLoaded = useDecksStore((s) => s.loaded)
   const recentIds = useDecksStore((s) => s.recentIds)
@@ -26,32 +27,39 @@ export function HomePage() {
       <div className="page-body">
         <div className="home-hero">
           <h1>卡组展开训练模拟器</h1>
-          <p>真实 OCGCore 规则引擎 · 全卡池 · 单人展开 / 手坑应对 / 回退重放</p>
+          <p>真实 OCGCore 规则引擎 · 全卡池 · 单人展开、手坑应对与回退重放</p>
         </div>
 
-        <div className="quick-grid">
-          <button className="quick-tile wide primary" onClick={() => navigate('/practice')}>
-            <span className="ic">⚔️</span>
-            <span className="col" style={{ gap: 2 }}>
-              <span className="t">开始练习</span>
-              <span className="d">选择卡组，随机或指定起手，立即进入单人展开</span>
+        <DuelPreview db={db} />
+
+        <div className="home-actions">
+          <button className="btn primary lg block home-start" onClick={() => navigate('/practice')}>
+            <Icon name="play" size={18} />
+            开始练习
+          </button>
+          <button className="home-link" onClick={() => navigate('/decks')}>
+            <Icon name="layers" size={18} />
+            <span className="home-link-text">
+              <span className="t">卡组管理</span>
+              <span className="d">构筑、导入导出 YDK、合法性检查</span>
             </span>
-            <span style={{ fontSize: 20 }}>›</span>
+            <Icon name="chevron-right" size={16} className="home-link-arrow" />
           </button>
-          <button className="quick-tile" onClick={() => navigate('/decks')}>
-            <span className="ic">🗂️</span>
-            <span className="t">卡组管理</span>
-            <span className="d">构筑、导入导出 YDK、合法性检查</span>
+          <button className="home-link" onClick={() => navigate('/records')}>
+            <Icon name="history" size={18} />
+            <span className="home-link-text">
+              <span className="t">练习记录</span>
+              <span className="d">查看操作记录并复现对局</span>
+            </span>
+            <Icon name="chevron-right" size={16} className="home-link-arrow" />
           </button>
-          <button className="quick-tile" onClick={() => navigate('/records')}>
-            <span className="ic">📜</span>
-            <span className="t">练习记录</span>
-            <span className="d">查看操作记录并复现对局</span>
-          </button>
-          <button className="quick-tile" onClick={() => navigate('/settings')}>
-            <span className="ic">⚙️</span>
-            <span className="t">设置与数据</span>
-            <span className="d">离线缓存、备份恢复、资源版本</span>
+          <button className="home-link" onClick={() => navigate('/settings')}>
+            <Icon name="sliders" size={18} />
+            <span className="home-link-text">
+              <span className="t">设置与数据</span>
+              <span className="d">离线缓存、备份恢复、资源版本</span>
+            </span>
+            <Icon name="chevron-right" size={16} className="home-link-arrow" />
           </button>
         </div>
 
@@ -84,7 +92,7 @@ export function HomePage() {
                   <div className="title">{d.name}</div>
                   <div className="meta">主卡组 {d.main.length} · 额外 {d.extra.length} · 副卡组 {d.side.length}</div>
                 </div>
-                <span className="muted">编辑 ›</span>
+                <Icon name="chevron-right" size={16} className="home-link-arrow" />
               </button>
             ))}
           </div>
@@ -102,7 +110,7 @@ export function HomePage() {
               <div className="kv" style={{ marginTop: 8 }}><span className="k">决斗引擎</span><span className="v">OCGCore {version.engine.version}（ocgcore-wasm）</span></div>
               <div className="kv"><span className="k">核心提交</span><span className="v mono">{version.engine.coreCommit.slice(0, 10)}</span></div>
               <div className="kv"><span className="k">数据版本</span><span className="v mono">{version.dataVersion}</span></div>
-              <div className="tiny mute" style={{ marginTop: 6 }}>卡面使用通用占位卡面；卡牌文本与脚本来自固定版本的开源数据，不包含官方游戏专有素材。</div>
+              <div className="tiny mute" style={{ marginTop: 8 }}>卡面与卡牌文本来自固定版本的开源数据（MyCard 社区图源、Project Ignis 脚本与数据库），不含官方游戏专有素材。</div>
             </div>
           </>
         )}

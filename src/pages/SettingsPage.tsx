@@ -1,3 +1,4 @@
+import { Icon } from '../components/Icon'
 import { useEffect, useRef, useState } from 'react'
 import { useAppStore } from '../app/app-store'
 import { navigate } from '../app/router'
@@ -123,7 +124,7 @@ export function SettingsPage() {
   return (
     <div className="page">
       <div className="page-header">
-        <button className="btn ghost icon" aria-label="返回" onClick={() => navigate('/')}>‹</button>
+        <button className="btn ghost icon" aria-label="返回" onClick={() => navigate('/')}><Icon name="chevron-left" size={18} /></button>
         <h1>设置与数据</h1>
       </div>
       <div className="page-body">

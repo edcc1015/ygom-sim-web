@@ -105,7 +105,7 @@ async function shot(page, name) {
 }
 
 async function addCustomCards(page, codes) {
-  await page.getByText('＋ 选择卡牌').first().click()
+  await page.locator('.card-box .btn', { hasText: '选择卡牌' }).first().click()
   const input = page.getByPlaceholder('输入中文卡名、英文卡名或卡密搜索')
   for (const code of codes) {
     await input.fill(String(code))
@@ -331,7 +331,7 @@ async function scenarioA(browser) {
 
   await step('配置练习：自定义 6 张起手（含检索/融合组件）并开始决斗', async () => {
     await page.goto(baseUrl + '/#/practice', { waitUntil: 'domcontentloaded' })
-    await page.getByText('＋ 选择卡牌').first().waitFor({ timeout: 10000 })
+    await page.locator('.card-box .btn', { hasText: '选择卡牌' }).first().waitFor({ timeout: 10000 })
     await page.waitForTimeout(500)
     // 选择示例卡组（融合/同调/超量/连接）
     const selects = page.locator('select.select')
@@ -351,12 +351,12 @@ async function scenarioA(browser) {
     const handText = await page.locator('.duel-hand-scroll').innerText()
     for (const n of ['岩石巨兵', '强欲之壶', '融合', '火焰操纵者', '传说的剑豪 正树', '增援']) assert(handText.includes(n), `起手缺少 ${n}：${handText.replace(/\n/g, ' ')}`)
     assert(handText.includes('岩石巨兵') && (await page.locator('.duel-hand-card').count()) === 6, '初始手牌数量不为 6')
-    // 中央回合提示：我方回合为蓝色渐变（my-turn）
+    // 中央回合提示：我方回合为墨蓝底 + 发丝线（my-turn，低饱和色面，无渐变发光）
     const chip = page.locator('.phase-chip.my-turn')
-    assert((await chip.count()) === 1, '我方回合时中央应显示 my-turn（蓝色）回合提示')
-    const chipBg = await chip.evaluate((el) => getComputedStyle(el).backgroundImage)
-    assert(chipBg.includes('gradient'), `回合提示应使用渐变背景：${chipBg.slice(0, 60)}`)
-    return '6 张自定义起手全部在手中；中央为蓝色渐变的我方回合提示'
+    assert((await chip.count()) === 1, '我方回合时中央应显示 my-turn 回合提示')
+    const chipBg = await chip.evaluate((el) => getComputedStyle(el).backgroundColor)
+    assert(chipBg === 'rgb(23, 35, 52)', `我方回合提示应为墨蓝底：${chipBg}`)
+    return '6 张自定义起手全部在手中；中央为墨蓝底的我方回合提示'
   })
   await step('决斗界面截图（390×844）', async () => { await page.waitForTimeout(300); await shot(page, '05-duel-initial-390x844') })
 
@@ -387,21 +387,23 @@ async function scenarioA(browser) {
 
   await step('效果发动：发动强欲之壶抽 2 张卡', async () => {
     const before = await page.locator('.duel-hand-card').count()
-    // 可发动的卡牌：金色描边 + 呼吸动画 + 环绕荧光粒子（.gc-aura）
+    // 可发动的卡牌：黄铜色静态描边 + 外层静态细框（.gc-aura），无发光、无循环动画
     const potCard = page.locator('.duel-hand-card .gcard.activatable', { hasText: '强欲之壶' }).first()
     await potCard.waitFor({ timeout: 4000 })
     const auraInfo = await potCard.evaluate((el) => {
       const aura = el.parentElement?.querySelector('.gc-aura')
-      const mote = aura?.querySelector('i')
-      const cs = mote ? getComputedStyle(mote) : null
       const cardCs = getComputedStyle(el)
-      return { hasAura: Boolean(aura), motes: aura ? aura.querySelectorAll('i').length : 0, moteAnim: cs?.animationName ?? '', outlineWidth: cardCs.outlineWidth, cardAnim: cardCs.animationName }
+      const auraCs = aura ? getComputedStyle(aura) : null
+      return {
+        hasAura: Boolean(aura), motes: aura ? aura.querySelectorAll('i').length : 0,
+        outlineWidth: cardCs.outlineWidth, outlineColor: cardCs.outlineColor, cardAnim: cardCs.animationName, auraAnim: auraCs?.animationName ?? '',
+      }
     })
-    assert(auraInfo.hasAura && auraInfo.motes >= 8, `可发动卡牌应带荧光粒子光环：${JSON.stringify(auraInfo)}`)
-    assert(auraInfo.moteAnim.includes('aura-mote') && auraInfo.cardAnim.includes('activatable-pulse'), `荧光粒子/描边呼吸动画未生效：${JSON.stringify(auraInfo)}`)
-    assert(parseFloat(auraInfo.outlineWidth) >= 2, `可发动卡牌金色描边异常：${auraInfo.outlineWidth}`)
+    assert(auraInfo.hasAura && auraInfo.motes === 0, `可发动卡牌应带静态外框且无漂浮粒子：${JSON.stringify(auraInfo)}`)
+    assert(auraInfo.cardAnim === 'none' && auraInfo.auraAnim === 'none', `可发动卡牌不应有循环动画：${JSON.stringify(auraInfo)}`)
+    assert(parseFloat(auraInfo.outlineWidth) >= 2 && /210, 160, 74/.test(auraInfo.outlineColor), `可发动卡牌黄铜描边异常：${JSON.stringify(auraInfo)}`)
     await page.waitForTimeout(250)
-    await shot(page, '20c-activatable-aura-390x844')
+    await shot(page, '20c-activatable-390x844')
     await page.locator('.duel-hand-card .gcard', { hasText: '强欲之壶' }).first().click()
     await clickActionAndPlace(page, '发动 强欲之壶')
     await passOptionalChains(page)
@@ -556,7 +558,7 @@ async function scenarioB(browser) {
   await page.goto(baseUrl + '/#/practice', { waitUntil: 'domcontentloaded' })
 
   await step('选择手坑干扰模式并配置双方起手', async () => {
-    await page.getByText('＋ 选择卡牌').first().waitFor({ timeout: 12000 })
+    await page.locator('.card-box .btn', { hasText: '选择卡牌' }).first().waitFor({ timeout: 12000 })
     await page.waitForTimeout(600)
     await page.locator('.seg button', { hasText: '手坑干扰' }).click()
     await page.waitForTimeout(200)
@@ -667,6 +669,7 @@ async function scenarioB(browser) {
     await page.locator('.sheet').waitFor({ timeout: 4000 })
     const detail = await page.locator('.sheet').innerText()
     assert(detail.includes('随机种子') && detail.includes('重新练习'), `记录详情缺少重放信息：${detail.replace(/\n+/g, ' | ').slice(0, 400)}`)
+    await page.waitForTimeout(400) // 等待详情弹层入场动画结束
     await shot(page, '16-records-390x844')
     await page.locator('.sheet-head button[aria-label="关闭"]').click()
     return '记录已保存并可在记录页查看'
@@ -773,7 +776,7 @@ async function scenarioE(browser) {
   await page.goto(baseUrl + '/#/practice', { waitUntil: 'domcontentloaded' })
   const popup = page.locator('[data-testid="chain-popup"]')
   await step('练习设置选择「时点 OFF」，自定义起手（强欲之壶 + 旋风）并开始决斗', async () => {
-    await page.getByText('＋ 选择卡牌').first().waitFor({ timeout: 12000 })
+    await page.locator('.card-box .btn', { hasText: '选择卡牌' }).first().waitFor({ timeout: 12000 })
     await page.waitForTimeout(600)
     const handRow = page.locator('.row.between', { hasText: '初始手牌张数' })
     for (let i = 0; i < 3; i++) { await handRow.locator('.stepper button').first().click(); await page.waitForTimeout(80) }
@@ -813,12 +816,12 @@ async function scenarioE(browser) {
     await shot(page, '23-duel-timing-on-popup-390x844')
     let declines = 0
     let sawOppTurnChip = false
-    let oppChipGradient = ''
+    let oppChipBg = ''
     for (let i = 0; i < 12; i++) {
       const oppChip = page.locator('.phase-chip.opp-turn')
       if (await oppChip.count()) {
         sawOppTurnChip = true
-        oppChipGradient = await oppChip.first().evaluate((el) => getComputedStyle(el).backgroundImage)
+        oppChipBg = await oppChip.first().evaluate((el) => getComputedStyle(el).backgroundColor)
       }
       if (await popup.count()) {
         const decline = popup.locator('[data-testid="chain-decline-btn"]')
@@ -829,8 +832,8 @@ async function scenarioE(browser) {
       await page.waitForTimeout(300)
     }
     assert(declines >= 1, 'ON 模式下应至少确认一次空时点')
-    assert(sawOppTurnChip, '对方回合的时点应显示 opp-turn（红色渐变）回合提示')
-    assert(oppChipGradient.includes('gradient'), `对方回合提示应使用渐变背景：${oppChipGradient.slice(0, 60)}`)
+    assert(sawOppTurnChip, '对方回合的时点应显示 opp-turn 回合提示')
+    assert(oppChipBg === 'rgb(42, 26, 29)', `对方回合提示应为墨红底：${oppChipBg}`)
     await waitIdlePrompt(page, 20000)
     await page.waitForFunction(() => document.querySelector('.duel-top')?.textContent?.includes('第 3 回合'), null, { timeout: 20000 })
     assert(page.__errors.length === 0, `脚本错误：${page.__errors.join(' | ')}`)
@@ -845,7 +848,7 @@ async function scenarioF(browser) {
   const { ctx, page } = await newPage(browser, { width: 390, height: 844 })
   await page.goto(baseUrl + '/#/practice', { waitUntil: 'domcontentloaded' })
   await step('配置：示例卡组 + 二重召唤/废品同调士/火焰毒蛇起手，开始决斗', async () => {
-    await page.getByText('＋ 选择卡牌').first().waitFor({ timeout: 12000 })
+    await page.locator('.card-box .btn', { hasText: '选择卡牌' }).first().waitFor({ timeout: 12000 })
     await page.waitForTimeout(600)
     await page.locator('select.select').nth(0).selectOption({ label: '示例卡组 · 融合/同调/超量/连接（主 40 / 额外 6）' })
     const handRow = page.locator('.row.between', { hasText: '初始手牌张数' })
@@ -987,7 +990,7 @@ async function scenarioG(browser) {
     // 卡组编辑器菜单 → 以此卡组开始练习
     await page.locator('[data-testid="menu-btn"]').click()
     await page.locator('[data-testid="menu-to-practice"]').click()
-    await page.getByText('＋ 选择卡牌').first().waitFor({ timeout: 12000 })
+    await page.locator('.card-box .btn', { hasText: '选择卡牌' }).first().waitFor({ timeout: 12000 })
     await page.waitForTimeout(500)
     const handRow = page.locator('.row.between', { hasText: '初始手牌张数' })
     for (let i = 0; i < 2; i++) { await handRow.locator('.stepper button').first().click(); await page.waitForTimeout(80) }
@@ -1050,7 +1053,7 @@ async function scenarioG(browser) {
     const defBadge = setCard.locator('[data-testid="defense-badge"]')
     assert((await defBadge.count()) === 1 && (await defBadge.innerText()).includes('守'), '守备表示的盖卡应显示「守」徽标')
     const defStyle = await setCard.evaluate((el) => { const cs = getComputedStyle(el); return { border: cs.borderColor, shadow: cs.boxShadow } })
-    assert(/96, 165, 250|59, 130, 246|rgb\(96/.test(defStyle.border + defStyle.shadow) || defStyle.border.includes('96'), `守备表示应有蓝色描边：${JSON.stringify(defStyle)}`)
+    assert(/91, 143, 214|96, 165, 250|59, 130, 246/.test(defStyle.border + defStyle.shadow), `守备表示应有蓝色描边：${JSON.stringify(defStyle)}`)
     await page.waitForTimeout(300)
     await shot(page, '25-field-stats-390x844')
   })

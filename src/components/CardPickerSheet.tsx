@@ -1,3 +1,4 @@
+import { Icon } from './Icon'
 import { useMemo, useState } from 'react'
 import { useAppStore } from '../app/app-store'
 import { CardType, cardTypeLabel } from '../cards/constants'
@@ -68,7 +69,7 @@ export function CardPickerSheet(props: CardPickerSheetProps) {
                     <div className="ellipsis small muted">{cardTypeLabel(c?.type ?? 0)} · {c?.atk ?? 0}/{c?.def ?? 0} · {code}</div>
                   </div>
                   {cnt > 0 && <span className="badge gold">已选 {cnt}</span>}
-                  <span className="add-btn">＋</span>
+                  <span className="add-btn"><Icon name="plus" size={16} /></span>
                 </button>
               )
             }}

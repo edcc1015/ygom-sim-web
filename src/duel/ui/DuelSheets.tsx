@@ -54,7 +54,7 @@ export function ZoneViewerSheet(props: {
             return (
               <div key={inst.key} className="result-row" style={{ height: 62 }}>
                 {hidden ? (
-                  <div className="dept-hidden" style={{ width: 36, height: 50, borderRadius: 4, background: 'repeating-linear-gradient(45deg,#233760 0 4px,#1a2a4c 4px 8px)' }} />
+                  <div className="dept-hidden" style={{ width: 36, height: 50, borderRadius: 4, background: 'repeating-linear-gradient(45deg,#1b202b 0 4px,#151922 4px 8px)' }} />
                 ) : (
                   <div
                     style={{ cursor: 'pointer' }}

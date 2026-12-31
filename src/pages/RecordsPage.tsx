@@ -1,3 +1,4 @@
+import { Icon } from '../components/Icon'
 import { useCallback, useEffect, useState } from 'react'
 import { useAppStore } from '../app/app-store'
 import { navigate } from '../app/router'
@@ -72,13 +73,13 @@ export function RecordsPage() {
   return (
     <div className="page">
       <div className="page-header">
-        <button className="btn ghost icon" aria-label="返回" onClick={() => navigate('/')}>‹</button>
+        <button className="btn ghost icon" aria-label="返回" onClick={() => navigate('/')}><Icon name="chevron-left" size={18} /></button>
         <h1>练习记录</h1>
       </div>
       <div className="page-body">
         {records === null ? <div className="empty">正在读取…</div> : records.length === 0 ? (
           <div className="empty">
-            <div className="big">📜</div>
+            <div className="big"><Icon name="history" size={32} /></div>
             <div>还没有练习记录</div>
             <div className="small">决斗结束后会自动保存（可在设置中关闭），也可在对局菜单中手动保存。</div>
             <button className="btn primary" onClick={() => navigate('/practice')}>开始练习</button>

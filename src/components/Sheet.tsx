@@ -1,3 +1,4 @@
+import { Icon } from './Icon'
 import type { ReactNode } from 'react'
 import { useEffect } from 'react'
 
@@ -19,7 +20,7 @@ export function Sheet(props: { open: boolean; title?: ReactNode; onClose: () => 
         {title !== undefined && (
           <div className="sheet-head">
             <h3>{title}</h3>
-            <button className="btn ghost icon sm" aria-label="关闭" onClick={onClose}>✕</button>
+            <button className="btn ghost icon sm" aria-label="关闭" onClick={onClose}><Icon name="x" size={16} /></button>
           </div>
         )}
         <div className="sheet-body">{children}</div>
@@ -46,7 +47,7 @@ export function Modal(props: { open: boolean; title?: ReactNode; onClose: () => 
         {title !== undefined && (
           <div className="modal-head">
             <h3>{title}</h3>
-            <button className="btn ghost icon sm" aria-label="关闭" onClick={onClose}>✕</button>
+            <button className="btn ghost icon sm" aria-label="关闭" onClick={onClose}><Icon name="x" size={16} /></button>
           </div>
         )}
         <div className="modal-body">{children}</div>

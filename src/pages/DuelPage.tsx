@@ -1,3 +1,4 @@
+import { Icon } from '../components/Icon'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { cardMatchesOpcode, OcgLocation } from 'ocgcore-wasm'
 import { useAppStore } from '../app/app-store'
@@ -371,9 +372,9 @@ export function DuelPage() {
   if (!snapshot || !config) {
     return (
       <div className="page">
-        <div className="page-header"><button className="btn ghost icon" onClick={() => navigate('/')}>‹</button><h1>决斗</h1></div>
+        <div className="page-header"><button className="btn ghost icon" onClick={() => navigate('/')}><Icon name="chevron-left" size={18} /></button><h1>决斗</h1></div>
         <div className="empty">
-          <div className="big">🃏</div>
+          <div className="big"><Icon name="cards" size={32} /></div>
           <div>{status === 'initializing' ? '正在启动决斗引擎…' : '当前没有进行中的练习'}</div>
           <div className="btn-row">
             <button className="btn primary" onClick={() => navigate('/practice')}>前往练习设置</button>
@@ -802,9 +803,9 @@ export function DuelPage() {
                   <div className="pick-thumb"><CardFace db={db} code={c.code} /></div>
                   <span className="pname grow">{db.name(c.code)} <span className="tiny mute">（可取出 {c.count}）</span></span>
                   <div className="stepper">
-                    <button onClick={() => setCounterCounts(counts.map((v, j) => (j === i ? Math.max(0, v - 1) : v)))}>−</button>
+                    <button onClick={() => setCounterCounts(counts.map((v, j) => (j === i ? Math.max(0, v - 1) : v)))}><Icon name="minus" size={16} /></button>
                     <span className="val">{counts[i]}</span>
-                    <button onClick={() => setCounterCounts(counts.map((v, j) => (j === i ? Math.min(c.count, v + 1) : v)))}>＋</button>
+                    <button onClick={() => setCounterCounts(counts.map((v, j) => (j === i ? Math.min(c.count, v + 1) : v)))}><Icon name="plus" size={16} /></button>
                   </div>
                 </div>
               ))}
@@ -861,8 +862,8 @@ export function DuelPage() {
                   <div className="pick-thumb"><CardFace db={db} code={prompt.cards[cardIdx].code} /></div>
                   <span className="badge">{pos + 1}</span>
                   <span className="pname grow">{db.name(prompt.cards[cardIdx].code)} <span className="tiny mute">{locShort(prompt.cards[cardIdx].location)}</span></span>
-                  <button className="btn xs" disabled={pos === 0} onClick={() => move(pos, -1)}>↑</button>
-                  <button className="btn xs" disabled={pos === order.length - 1} onClick={() => move(pos, 1)}>↓</button>
+                  <button className="btn xs" disabled={pos === 0} onClick={() => move(pos, -1)}><Icon name="chevron-up" size={14} /></button>
+                  <button className="btn xs" disabled={pos === order.length - 1} onClick={() => move(pos, 1)}><Icon name="chevron-down" size={14} /></button>
                 </div>
               ))}
             </div>
@@ -933,9 +934,9 @@ export function DuelPage() {
         return (
           <div className="pick-panel">
             <div className="btn-row" style={{ padding: '10px 12px' }}>
-              <button className="btn primary grow" onClick={() => submit(Response.rps(2))}>✊ 石头</button>
-              <button className="btn grow" onClick={() => submit(Response.rps(1))}>✌️ 剪刀</button>
-              <button className="btn grow" onClick={() => submit(Response.rps(3))}>✋ 布</button>
+              <button className="btn primary grow" onClick={() => submit(Response.rps(2))}>石头</button>
+              <button className="btn grow" onClick={() => submit(Response.rps(1))}>剪刀</button>
+              <button className="btn grow" onClick={() => submit(Response.rps(3))}>布</button>
             </div>
           </div>
         )
@@ -1012,21 +1013,21 @@ export function DuelPage() {
   return (
     <div className="duel-page" onContextMenu={(e) => e.preventDefault()}>
       <div className="duel-top">
-        <button className="btn icon" aria-label="菜单" onClick={() => setMenuOpen(true)}>☰</button>
+        <button className="btn icon" aria-label="菜单" onClick={() => setMenuOpen(true)}><Icon name="menu" size={18} /></button>
         <button
           className="btn icon" aria-label="回退上一步" title={canRewindPrev ? '回退上一步（销毁并重建引擎后重放到上一个操作点）' : '没有可回退的上一步'}
           disabled={!canRewindPrev} onClick={() => { void rewindPrevStep() }} data-testid="rewind-prev-btn"
-        >↶</button>
+        ><Icon name="rewind" size={18} /></button>
         <div className={`turn-chip ${turnPlayer === topSeat ? 'opp' : ''}`}>
           <span className="dot" />
-          <span>第 {snapshot.turn} 回合 · {turnPlayer === mySeat ? '我方' : '对方'} · {phaseName}</span>
+          <span>第 {snapshot.turn} 回合 · {turnPlayer === mySeat ? '我方' : '对方'}</span>
         </div>
         <button
           className={`timing-btn tm-${timingMode}`} aria-label={`时点提示：${timingMode.toUpperCase()}（点击切换）`}
           title={`时点提示：${timingMode.toUpperCase()} — ${TIMING_DESC[timingMode]}（点击切换 AUTO / ON / OFF）`}
           onClick={cycleTimingMode} data-testid="timing-toggle-btn"
         ><span>时点</span><b>{timingMode.toUpperCase()}</b></button>
-        <button className="btn icon" aria-label="日志" onClick={() => setLogOpen(true)}>≡</button>
+        <button className="btn icon" aria-label="日志" onClick={() => setLogOpen(true)}><Icon name="list" size={18} /></button>
       </div>
 
       {lpBar(topSeat)}
@@ -1073,7 +1074,7 @@ export function DuelPage() {
                 aria-label={pickCollapsed ? '展开选择面板' : '收起选择面板以查看场地'} aria-expanded={!pickCollapsed}
                 title={pickCollapsed ? '展开选择面板' : '收起到下方以查看当前场地'}
                 onClick={() => setPickCollapsed((v) => !v)}
-              >{pickCollapsed ? '∧ 展开' : '∨ 收起'}</button>
+              >{pickCollapsed ? <><Icon name="chevron-up" size={14} />展开</> : <><Icon name="chevron-down" size={14} />收起</>}</button>
             </div>
             {!pickCollapsed && <div className="pick-sheet-body">{renderPickPanel()}</div>}
           </div>
@@ -1194,7 +1195,7 @@ export function DuelPage() {
 
       {ended && (
         <div className="duel-result">
-          <div className="rt">{winner ? (winner.player === mySeat ? '🏆 胜利' : winner.player === topSeat ? '败北' : '平局') : '练习已结束'}</div>
+          <div className="rt">{winner ? (winner.player === mySeat ? '胜利' : winner.player === topSeat ? '败北' : '平局') : '练习已结束'}</div>
           <div className="rs">{winner ? `${seatLabel(winner.player)}获胜 · ${db.victoryText(winner.reason)} · 共 ${snapshot.turn} 回合` : '本局练习已结束'}</div>
           <div className="btn-col" style={{ width: 'min(300px, 82vw)' }}>
             <button className="btn primary lg" onClick={async () => { try { await getDuelController().restart({}) ; navigate('/duel') } catch (e) { toast(e instanceof Error ? e.message : String(e), true) } }}>相同起手再来一局</button>
