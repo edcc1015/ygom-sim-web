@@ -57,6 +57,8 @@ for (const r of rows) {
   console.log(`  ${r.name.padEnd(22)} 当前 ${r.pinned.slice(0, 10)}  最新 ${r.latest.slice(0, 10)}  ${r.behind ? '← 有更新' : '✓ 已是最新'}  ${r.date} ${r.message}`)
 }
 
+console.log('\n  Master Duel 禁限卡表    由 scripts/fetch-lflists.mjs 在 npm run data:update / 构建时从 Master Duel Meta API 实时抓取（不固定提交）。')
+
 if (!updates.length) {
   console.log('\n所有上游数据源均为最新。')
   if (!update) {
@@ -84,7 +86,7 @@ for (const u of updates) {
 }
 console.log(`
 固定提交已更新。接下来（本地或直接推送让 CI 执行）：
-  1. bash scripts/fetch-vendor.sh            # 按新提交重新拉取上游数据（.commit 戳记自动触发）
+  1. bash scripts/fetch-vendor.sh            # 按新提交重新拉取上游数据（.commit 戳记自动触发，并实时刷新 Master Duel 禁限卡表）
   2. node scripts/build-data.mjs             # 重建 public/data（卡池 = cards.cdb + release-*.cdb）
   3. python3 scripts/fetch-card-images.py    # 只补下载新卡卡图（已存在的跳过）
   4. node scripts/check-data.mjs             # 重新生成 docs/DATA_COVERAGE.md，核对新卡/缺脚本情况

@@ -35,6 +35,7 @@
 | 卡牌数据库（引擎数值与英文文本） | `ProjectIgnis/BabelCDB` @ `2bf12649eaa84641790ce0b95ac975aecffd7be7`（`cards.cdb` 14,808 张 + `release-betb.cdb` / `release-dbgv.cdb` / `release-yac1.cdb` 共 154 张，合并去重后 14,962 张） | 仓库未声明标准 SPDX 许可证（Project Ignis 数据仓库；详见仓库说明与 `README.md`） | `datas` 表作为引擎唯一卡牌数值来源；`texts` 表作为英文名称/文本回退；合并已正式发售的 `release-*.cdb`（不含 `prerelease-*.cdb`、unofficial、rush、skills） |
 | 简体中文文本 | `mycard/ygopro-database` @ `37f4a24101fdcc35793bb137744cd46f151683cf`（`locales/zh-CN/cards.cdb`、`strings.conf`、`en-US/strings.conf`） | 仓库未声明标准 SPDX 许可证（详见仓库说明） | **仅使用文本**（卡名、效果文本、系统/系列/指示物字符串）；不使用其 `datas` 数值，避免与引擎数据库不一致 |
 | 禁限卡表 | `ProjectIgnis/LFLists` @ `65761e25198a92d72d6e654fb5c0d245d15193a0`（8 个 `.lflist.conf`） | 仓库未声明标准 SPDX 许可证（详见仓库说明） | 标准构筑模式的合法性检查 |
+| Master Duel 禁限卡表 | Master Duel Meta 公开 API（`https://www.masterduelmeta.com/api/v1/cards`，无固定提交；由 `scripts/fetch-lflists.mjs` 在构建/更新时实时抓取，仅取 `banStatus` 禁限状态与卡名，按英文卡名映射到 BabelCDB 卡密） | 数据来自公开社区站点 Master Duel Meta（详见其站点条款）；仅用于禁限状态参考 | 标准构筑模式中「Master Duel」禁限卡表的合法性检查（`downloads/MasterDuel.lflist.conf`） |
 
 **文本与数据处理原则**
 

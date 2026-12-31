@@ -1,6 +1,6 @@
 # 卡牌数据覆盖率报告
 
-> 本报告由 `npm run data:check` 自动生成于 2026-12-30T10:52:28.041Z，请勿手工编辑。
+> 本报告由 `npm run data:check` 自动生成于 2026-12-31T10:17:07.861Z，请勿手工编辑。
 
 ## 版本基线
 
@@ -10,9 +10,9 @@
 | 卡牌数据库 | ProjectIgnis/BabelCDB `cards.cdb` + `release-betb.cdb` + `release-dbgv.cdb` + `release-yac1.cdb` @ `2bf12649ea` | 见仓库说明 |
 | 效果脚本 | ProjectIgnis/CardScripts @ `c4ccb58186` | AGPL-3.0 |
 | 中文文本 | mycard/ygopro-database zh-CN @ `37f4a24101` | 见仓库说明 |
-| 禁限卡表 | ProjectIgnis/LFLists @ `65761e2519` | 见仓库说明 |
+| 禁限卡表 | ProjectIgnis/LFLists @ `65761e2519`（OCG / TCG / Traditional / World / GOAT / Speed / Rush / Rush-Prerelease） + Master Duel（Master Duel Meta API 实时抓取，`MasterDuel.lflist.conf`） | 见仓库说明 |
 
-数据版本标识：`d4cb89716b420`
+数据版本标识：`d838900333bbc`
 
 ## 统计结果
 
@@ -59,5 +59,6 @@
 - 卡池由 BabelCDB 的 cards.cdb 与全部 release-*.cdb（已正式发售、使用官方卡号但尚未并入 cards.cdb 的卡包）合并而成；prerelease-*.cdb（未发售的临时卡号）未导入。
 - pre-release 目录下的预发布脚本一并随站点分发，但未出现在卡池中的预发布卡牌不在本次统计内。
 - unofficial 目录（动漫/漫画/游戏原创卡）、rush、skill、goat 等数据库与脚本未被导入。
+- Master Duel 禁限卡表由 scripts/fetch-lflists.mjs 从 Master Duel Meta 公开 API 抓取，并按英文卡名映射到 BabelCDB 卡密（包含异画/同名卡的全部卡密）。
 - 本报告验证的是“脚本可被引擎加载并成功注册 initial_effect”。**并未逐卡验证全部 14962 张卡在每种对局情形下的效果处理结果**；集成测试仅覆盖代表性卡牌与召唤方式（见 `docs/TEST_REPORT.md`）。
 - 未导入的脚本目录：`unofficial/`（动漫/漫画/游戏原创卡，不在 cards.cdb 中）、`rush/`、`skill/`、`goat/`、`pre-errata/`。

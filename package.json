@@ -18,7 +18,7 @@
     "data:check": "node scripts/check-data.mjs",
     "images:fetch": "python3 scripts/fetch-card-images.py",
     "data:check-upstream": "node scripts/check-upstream.mjs",
-    "data:update": "bash scripts/fetch-vendor.sh && node scripts/build-data.mjs && python3 scripts/fetch-card-images.py --concurrency 32 && node scripts/check-data.mjs"
+    "data:update": "node scripts/check-upstream.mjs --update && bash scripts/fetch-vendor.sh && node scripts/build-data.mjs && python3 scripts/fetch-card-images.py --concurrency 32 && node scripts/check-data.mjs"
   },
   "dependencies": {
     "ocgcore-wasm": "^0.1.7",

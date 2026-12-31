@@ -117,9 +117,15 @@ function validStandardMain(): number[] {
 
 describe('lflist', () => {
   it('加载真实 lflists.json 并查询限制张数', () => {
-    expect(lflists.length).toBe(8)
+    expect(lflists.length).toBe(9)
     expect(getLflist(lflists, 'OCG')).not.toBeNull()
     expect(getLflist(lflists, '0TCG')).not.toBeNull()
+    const md = getLflist(lflists, 'MasterDuel')
+    expect(md).not.toBeNull()
+    expect(md!.name).toBe('Master Duel')
+    expect(Object.keys(md!.rules).length).toBeGreaterThan(50)
+    expect(Object.values(md!.rules).every((v) => v >= 0 && v <= 2)).toBe(true)
+    expect(lflistSummary(md)).toMatch(/Master Duel$/)
     expect(getLflist(lflists, '不存在')).toBeNull()
     expect(getLflist(lflists, null)).toBeNull()
     expect(ocg.name).toBe('OCG')

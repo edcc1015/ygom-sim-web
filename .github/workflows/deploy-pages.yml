@@ -45,7 +45,7 @@ jobs:
           path: |
             downloads
             vendor
-          key: vendor-${{ hashFiles('scripts/pinned-sources.mjs', 'scripts/fetch-vendor.sh') }}
+          key: vendor-${{ hashFiles('scripts/pinned-sources.mjs', 'scripts/fetch-vendor.sh', 'scripts/fetch-lflists.mjs') }}
 
       - name: Cache card images (新卡只补下载缺失卡图)
         uses: actions/cache@v4

@@ -63,4 +63,8 @@ if ! stamp_ok downloads ".lf-$LF_COMMIT"; then
   done
   write_stamp downloads ".lf-$LF_COMMIT"
 fi
+
+# 6) Master Duel 禁限卡表（Master Duel Meta 公开 API 实时抓取，映射到 BabelCDB 卡密）
+#    每次运行都会尝试获取最新卡表；无网络/接口异常时沿用 downloads/ 中的缓存文件。
+node "$ROOT/scripts/fetch-lflists.mjs"
 echo ">> 上游数据就绪"

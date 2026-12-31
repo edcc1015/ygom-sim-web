@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-30T10:52:28.041Z",
-  "dataVersion": "d4cb89716b420",
+  "generatedAt": "2026-12-31T10:17:07.861Z",
+  "dataVersion": "d838900333bbc",
   "sources": {
     "BabelCDB": "2bf12649eaa84641790ce0b95ac975aecffd7be7",
     "CardScripts": "c4ccb5818614cbdb52f33a46b86261cbd696a5f8",
@@ -131,6 +131,7 @@
     "带有 alias 的卡牌会沿别名链解析共享的效果脚本。",
     "卡池由 BabelCDB 的 cards.cdb 与全部 release-*.cdb（已正式发售、使用官方卡号但尚未并入 cards.cdb 的卡包）合并而成；prerelease-*.cdb（未发售的临时卡号）未导入。",
     "pre-release 目录下的预发布脚本一并随站点分发，但未出现在卡池中的预发布卡牌不在本次统计内。",
-    "unofficial 目录（动漫/漫画/游戏原创卡）、rush、skill、goat 等数据库与脚本未被导入。"
+    "unofficial 目录（动漫/漫画/游戏原创卡）、rush、skill、goat 等数据库与脚本未被导入。",
+    "Master Duel 禁限卡表由 scripts/fetch-lflists.mjs 从 Master Duel Meta 公开 API 抓取，并按英文卡名映射到 BabelCDB 卡密（包含异画/同名卡的全部卡密）。"
   ]
 }

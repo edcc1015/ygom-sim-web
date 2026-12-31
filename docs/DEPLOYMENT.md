@@ -189,14 +189,16 @@ docker compose up -d --build     # 重新构建镜像并滚动替换容器
 export https_proxy=http://<proxy>:<port>   # 如构建机需要代理；可选 GITHUB_TOKEN 提高 API 限额
 node scripts/check-upstream.mjs            # 查看 4 个上游（CardScripts / BabelCDB / LFLists / mycard）当前固定提交 vs 最新提交
 node scripts/check-upstream.mjs --update   # 把落后数据源的固定提交自动写回 pinned-sources.mjs 与 fetch-vendor.sh
-npm run data:update                        # = fetch-vendor.sh（按 .commit 戳记重拉）→ build-data → 补下载新卡卡图 → check-data
+npm run data:update                        # = check-upstream --update → fetch-vendor.sh（重拉上游 + 抓取 MD 禁限卡表）→ build-data → 补下载新卡卡图 → check-data
 npx vitest run && npm run build && npm run test:e2e
 ```
+
+- **禁限卡表的自动更新**：`npm run data:update` 会先自动执行 `check-upstream.mjs --update`，因此 ProjectIgnis/LFLists（OCG / TCG / Traditional / World / GOAT / Speed / Rush / Rush-PreRelease）的固定提交会自动跟到最新并重拉；**Master Duel（MD）禁限卡表**没有可固定的公开仓库，由 `scripts/fetch-lflists.mjs` 在每次 `fetch-vendor.sh`（包括 `data:update` 与 GitHub Actions 构建部署）时从 Master Duel Meta 公开 API 实时抓取，按英文卡名映射到 BabelCDB 真实卡密后写入 `downloads/MasterDuel.lflist.conf`（无网络/接口失败时沿用已缓存文件，日期在规则不变时保持不变）。推送到 `main` 自动部署时也会重新抓取 MD 卡表；如需更新 ProjectIgnis 卡表，本地运行一次 `npm run data:update` 并提交 `scripts/pinned-sources.mjs` / `scripts/fetch-vendor.sh` 的提交号变化即可。
 
 - **卡池范围**：`vendor/BabelCDB/cards.cdb` + 全部 `release-*.cdb`（已正式发售、使用官方卡号但尚未并入主库的卡包，如 `release-betb.cdb`），合并去重后写入 `cards.engine.bin` / i18n；未发售的 `prerelease-*.cdb`（临时卡号）以及 unofficial / rush / skills 数据库不导入。若希望收录未发售卡，可修改 `scripts/build-data.mjs` 中扫描 `release-*.cdb` 的过滤正则（注意临时卡号在正式发售时会变化）。
 - **卡图**：`fetch-card-images.py` 会跳过已存在的卡图，只下载新卡；清单 `card-images.json` 与 `version.json` 的 `dataVersion` 自动更新（Service Worker 随之生成新缓存版本，客户端刷新即生效）。
 - **需要同步更新的地方**（卡牌/脚本数量变化时）：首页断言 `tests/e2e/run-e2e.mjs` 中的「数据库卡牌 / 效果脚本」总数；`README.md`、`docs/TEST_REPORT.md`、`THIRD_PARTY_NOTICES.md` 与 `PLAN.md` 中的数量与提交号；`docs/DATA_COVERAGE.md` 与 `reports/*.json` 由 `npm run data:check` / `images:fetch` 自动重写。
-- **禁限卡表变化**：若新 LFLists 使内置示例卡组合规性变化，`tests/unit/presets.test.ts` 会报错，按需调整 `src/decks/presets.ts`。
+- **禁限卡表变化**：若新 LFLists 或 Master Duel 卡表使内置示例卡组合规性变化，`tests/unit/presets.test.ts`（仅校验 OCG）会报错，按需调整 `src/decks/presets.ts`；`tests/unit/decks.test.ts` 只校验 `MasterDuel` 条目存在且规则值合法（0/1/2），不硬编码具体卡。
 - **只改固定提交并推送也可以**：推送到 `main` 后 GitHub Actions 会自动重新拉取（`vendor/` 缓存按提交哈希隔离）、重建数据、跑单元/集成测试、补下载卡图并用新 base 版本重新部署；但工作流不运行 E2E，建议本地跑一次 `npm run test:e2e` 并先更新数量断言。
 
 ### 7.2 升级决斗引擎（ocgcore-wasm）
